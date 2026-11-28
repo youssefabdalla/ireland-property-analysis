@@ -10,6 +10,9 @@ python = ">=3.12,<3.14" # because i want to use great expectations
 pandas = "^2.3.3"
 pytest = "^9.1.1"
 charset-normalizer = "^3.5.1"
+python-dateutil = "^4.0.0"
+pyarrow = "^26.0.1"
+typer = "^0.28.0"
 
 [tool.poetry.group.dev.dependencies]
 jupyter = "^1.1.1"
@@ -22,6 +25,8 @@ python_files = [
     "*_test.py",
     "*_tests.py",
 ]
+[tool.poetry.scripts]
+clean-properties = "ireland_property_analysis.cli.clean_properties_cli:app"
 
 [tool.ruff]
 target-version = "py312"

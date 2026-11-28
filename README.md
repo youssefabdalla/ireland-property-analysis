@@ -17,6 +17,9 @@ This project is still in progress. The core project structure, environment boots
 
 ## What has been implemented so far
 
+If you use uv to manage python runtimes then do this once:
+`poetry env use "$(uv python find --managed-python 3.13)"`
+
 ### 1) Environment setup
 Use [scripts/bootstrap.sh](scripts/bootstrap.sh) to set up the local Python environment. It requires Python 3.12 or 3.13, installs Poetry if needed, and uses the tracked `poetry.lock` to install the project and development dependencies into `.venv`. The script checks for a valid existing environment and recreates it if it is missing or broken.
 
@@ -82,6 +85,11 @@ Example values from the project context:
 - Property Size Description: greater than 125 sq metres
 
 This project is still under active development.
+
+## Clean CSV CLI
+
+If you have the csv of PPR use the cli like this:
+`poetry run clean-properties sample-data/PPR-ALL.csv cleaned_properties.parquet`
 
 ## Data sources:
 
