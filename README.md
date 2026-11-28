@@ -86,6 +86,11 @@ Example values from the project context:
 
 This project is still under active development.
 
+## Clean CSV CLI
+
+If you have the csv of PPR use the cli like this:
+`poetry run clean-properties sample-data/PPR-ALL.csv cleaned_properties.parquet`
+
 ## Data sources:
 
 1. sales from here: https://www.propertypriceregister.ie/website/npsra/ppr/npsra-ppr.nsf/Downloads/PPR-ALL.zip/$FILE/PPR-ALL.zip
