@@ -1,0 +1,10 @@
+line-length = 120
+fix = true
+extend-exclude = ["*.parquet", "*.xlsx", "*.csv"]
+
+[lint]
+select = ["E501", "I"]
+
+[format]
+docstring-code-format = true
+docstring-code-line-length = 72
