@@ -46,7 +46,9 @@ def test_missing_date_of_sale_raises_validation_error(valid_property_data):
     invalid_data = valid_property_data.copy()
     invalid_data["date_of_sale"] = None
 
-    with pytest.raises(PropertyRawDataValidationError, match="date_of_sale, county, price, and description must not be None"):
+    with pytest.raises(
+        PropertyRawDataValidationError, match="date_of_sale, county, price, and description must not be None"
+    ):
         RawPropertyListing(**invalid_data)
 
 
@@ -54,8 +56,12 @@ def test_missing_price_raises_validation_error(valid_property_data):
     invalid_data = valid_property_data.copy()
     invalid_data["price"] = None
 
-    with pytest.raises(PropertyRawDataValidationError, match="date_of_sale, county, price, and description must not be None"):
+    with pytest.raises(
+        PropertyRawDataValidationError, match="date_of_sale, county, price, and description must not be None"
+    ):
         RawPropertyListing(**invalid_data)
+
+
 def test_empty_price_raises_validation_error(valid_property_data):
     invalid_data = valid_property_data.copy()
     invalid_data["price"] = ""
@@ -83,9 +89,15 @@ def test_parse_sqm_extracts_area(raw_area, expected):
     assert parse_area_sqm(raw_area) == expected
 
 
-@pytest.mark.parametrize("raw_area", ["", "no area specified"])
-def test_parse_sqm_rejects_missing_or_invalid_area(raw_area):
-    with pytest.raises(PropertyRawDataValidationError):
+@pytest.mark.parametrize("raw_area", ["", None])
+def test_parse_sqm_rejects_missing(raw_area):
+    with pytest.raises(PropertyRawDataValidationError, match="area specification must not be None or empty"):
+        parse_area_sqm(raw_area)
+
+
+@pytest.mark.parametrize("raw_area", ["no area specified"])
+def test_parse_sqm_rejects_invalid_area(raw_area):
+    with pytest.raises(PropertyRawDataValidationError, match="Invalid area specification"):
         parse_area_sqm(raw_area)
 
 

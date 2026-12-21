@@ -1,23 +1,37 @@
-[tool.poetry]
+[project]
 name = "ireland-property-analysis"
 version = "0.1.0"
 description = "Property price and BER analysis for Ireland"
-authors = ["youssef abdalla <yorahman@gmail.com>"]
-package-mode = true # because i want to use utils in notebooks
+authors = [
+    { name = "youssef abdalla", email = "yorahman@gmail.com" },
+]
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "charset-normalizer>=3.5.1,<4",
+    "pandas>=2.3.3,<3",
+    "pyarrow>=26.0.1,<27",
+    "python-dateutil>=4.0.0,<5",
+    "typer>=0.28.0,<0.29",
+]
 
-[tool.poetry.dependencies]
-python = ">=3.12,<3.14" # because i want to use great expectations
-pandas = "^2.3.3"
-pytest = "^9.1.1"
-charset-normalizer = "^3.5.1"
-python-dateutil = "^4.0.0"
-pyarrow = "^26.0.1"
-typer = "^0.28.0"
+[project.scripts]
+clean-properties = "ireland_property_analysis.cli.clean_properties_cli:app"
 
-[tool.poetry.group.dev.dependencies]
-jupyter = "^1.1.1"
-ipykernel = "^7.1.0"
-ruff = "^0.17.2"
+[dependency-groups]
+dev = [
+    "ipykernel>=7.1.0,<8",
+    "jupyter>=1.1.1,<2",
+    "pre-commit>=4.7.0,<5",
+    "pytest>=9.1.1,<10",
+    "ruff>=0.17.2,<0.18",
+]
+
+[tool.poetry]
+package-mode = true
+
+[build-system]
+requires = ["poetry-core>=2.0"]
+build-backend = "poetry.core.masonry.api"
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
@@ -25,9 +39,3 @@ python_files = [
     "*_test.py",
     "*_tests.py",
 ]
-[tool.poetry.scripts]
-clean-properties = "ireland_property_analysis.cli.clean_properties_cli:app"
-
-[tool.ruff]
-target-version = "py312"
-line-length = 88

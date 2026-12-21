@@ -13,13 +13,9 @@ app = typer.Typer()
 
 
 def _write_report_csvs(report: IngestionRunReport, output_file: Path) -> None:
-    with output_file.with_suffix(".report.csv").open(
-        "w", encoding="utf-8", newline=""
-    ) as totals_file:
+    with output_file.with_suffix(".report.csv").open("w", encoding="utf-8", newline="") as totals_file:
         totals_writer = csv.writer(totals_file)
-        totals_writer.writerow(
-            ["total_records", "successful_records", "failed_records"]
-        )
+        totals_writer.writerow(["total_records", "successful_records", "failed_records"])
         totals_writer.writerow(
             [
                 report.total_records,
@@ -28,9 +24,7 @@ def _write_report_csvs(report: IngestionRunReport, output_file: Path) -> None:
             ]
         )
 
-    with output_file.with_suffix(".errors.csv").open(
-        "w", encoding="utf-8", newline=""
-    ) as errors_file:
+    with output_file.with_suffix(".errors.csv").open("w", encoding="utf-8", newline="") as errors_file:
         errors_writer = csv.writer(errors_file)
         errors_writer.writerow(["row_number", "error"])
         for row_number, error in report.errors.items():
@@ -39,14 +33,10 @@ def _write_report_csvs(report: IngestionRunReport, output_file: Path) -> None:
 
 @app.command()
 def clean_properties(
-    input_file: Annotated[
-        str, typer.Argument(help="Path to the input CSV file containing property data.")
-    ],
+    input_file: Annotated[str, typer.Argument(help="Path to the input CSV file containing property data.")],
     output_file: Annotated[
         str,
-        typer.Argument(
-            help="Path to the output Parquet file for cleaned property data."
-        ),
+        typer.Argument(help="Path to the output Parquet file for cleaned property data."),
     ] = "cleaned_properties.parquet",
 ) -> None:
     """

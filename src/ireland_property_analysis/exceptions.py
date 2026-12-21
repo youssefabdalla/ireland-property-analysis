@@ -1,5 +1,6 @@
 class PropertyError(Exception):
     """Base class for property data errors."""
+
     note: str
 
     def __init__(self, note: str):

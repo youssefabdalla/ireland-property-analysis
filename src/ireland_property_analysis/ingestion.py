@@ -30,20 +30,14 @@ def iter_raw_csv_rows(file_path: str | Path) -> Iterator[dict[str, str | None]]:
             yield row
 
 
-def _required_csv_value(
-    raw_record: dict[str, str | None], field_name: str
-) -> str:
+def _required_csv_value(raw_record: dict[str, str | None], field_name: str) -> str:
     value = raw_record.get(field_name)
     if value is None:
-        raise PropertyRawDataValidationError(
-            f"Missing required CSV value for {field_name}"
-        )
+        raise PropertyRawDataValidationError(f"Missing required CSV value for {field_name}")
     return value
 
 
-def _optional_csv_value(
-    raw_record: dict[str, str | None], field_name: str, default: str = ""
-) -> str:
+def _optional_csv_value(raw_record: dict[str, str | None], field_name: str, default: str = "") -> str:
     value = raw_record.get(field_name)
     return default if value is None else value
 
@@ -54,22 +48,14 @@ def parse_raw_property_listing(
     """Convert a CSV row into a validated raw property listing."""
     try:
         id = _optional_csv_value(raw_record, "id")
-        date_of_sale = date_parser.parse(
-            _required_csv_value(raw_record, "Date of Sale (dd/mm/yyyy)")
-        ).date()
+        date_of_sale = date_parser.parse(_required_csv_value(raw_record, "Date of Sale (dd/mm/yyyy)")).date()
         county = _required_csv_value(raw_record, "County")
         price = _required_csv_value(raw_record, "Price (Ć)")
         description = _optional_csv_value(raw_record, "Description of Property")
         address = _optional_csv_value(raw_record, "Address")
-        is_vat_exclusive = (
-            _optional_csv_value(raw_record, "VAT Exclusive", "No") == "Yes"
-        )
-        size_description = _optional_csv_value(
-            raw_record, "Property Size Description"
-        )
-        is_full_market_price = (
-            _optional_csv_value(raw_record, "Not Full Market Price", "No") == "No"
-        )
+        is_vat_exclusive = _optional_csv_value(raw_record, "VAT Exclusive", "No") == "Yes"
+        size_description = _optional_csv_value(raw_record, "Property Size Description")
+        is_full_market_price = _optional_csv_value(raw_record, "Not Full Market Price", "No") == "No"
 
         return RawPropertyListing(
             date_of_sale=date_of_sale,
@@ -120,9 +106,7 @@ def clean_listing_with_outcome(
     ) as e:
         return ListingProcessingOutcome(
             row_number=raw_listing.id,
-            outcome=PropertyRawDataValidationError(
-                f"Error processing record at row {raw_listing.id}: {e}"
-            ),
+            outcome=PropertyRawDataValidationError(f"Error processing record at row {raw_listing.id}: {e}"),
         )
 
 
@@ -131,11 +115,7 @@ def summarize_ingestion_run(
 ) -> IngestionRunReport:
     """Count successful and failed listings in an ingestion run."""
     total_records = len(processed_records)
-    successful_records = sum(
-        1
-        for record in processed_records
-        if isinstance(record.outcome, CleanedPropertyListing)
-    )
+    successful_records = sum(1 for record in processed_records if isinstance(record.outcome, CleanedPropertyListing))
     failed_records = total_records - successful_records
     errors = {
         record.row_number: record.outcome

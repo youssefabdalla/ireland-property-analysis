@@ -29,15 +29,9 @@ def clean_properties_data(
         try:
             raw_listing = parse_raw_property_listing(raw_row)
         except PropertyRawDataValidationError as error:
-            outcomes.append(
-                ListingProcessingOutcome(row_number=row_number, outcome=error)
-            )
+            outcomes.append(ListingProcessingOutcome(row_number=row_number, outcome=error))
         else:
             outcomes.append(clean_listing_with_outcome(raw_listing))
     report = summarize_ingestion_run(outcomes)
-    cleaned_records = [
-        result.outcome
-        for result in outcomes
-        if isinstance(result.outcome, CleanedPropertyListing)
-    ]
+    cleaned_records = [result.outcome for result in outcomes if isinstance(result.outcome, CleanedPropertyListing)]
     return report, cleaned_records
