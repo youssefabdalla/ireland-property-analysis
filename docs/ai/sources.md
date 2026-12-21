@@ -1,0 +1,59 @@
+# Trusted sources and data provenance
+
+**Checked:** 2026-12-22  
+**Purpose:** Identify the sources the property-issue explainer may rely on, how they become project data, and what must be verified before making claims.
+
+## Source of truth
+
+For property facts, use the project's cleaned PPR dataset and identify the exact snapshot used. The language model is not a source of facts. It may explain a supplied issue, but code must retrieve the record values and validate any evidence references against that same snapshot.
+
+Markdown documents are for source provenance and documented rules; they are not a copy of the property records. Numeric property facts must come from the cleaned dataset.
+
+## Sources
+
+### Property Price Register (PPR) — active property source
+
+- **Publisher/source:** Property Price Register download site.
+- **Official download:** [PPR-ALL.zip](https://www.propertypriceregister.ie/website/npsra/ppr/npsra-ppr.nsf/Downloads/PPR-ALL.zip/$FILE/PPR-ALL.zip)
+- **Raw file currently present:** `sample-data/PPR-ALL.csv`
+- **Raw file SHA-256:** `9449673de6b7e674909b5afaf386f2086f0f3bcadc6fd6573d25f00026a68b60`
+- **Cleaned file currently present:** `processed-data/cleaned_properties.parquet`
+- **Cleaned file SHA-256:** `52705a6e5cf127175da7028a6c388af2a4cc158a2f199c78ff3d835ade1a2500`
+- **Rows in that cleaned snapshot:** 52,838
+- **Regenerate with:**
+
+  ```bash
+  poetry run clean-properties sample-data/PPR-ALL.csv processed-data/cleaned_properties.parquet
+  ```
+
+  The CLI also writes `processed-data/cleaned_properties.report.csv` and `processed-data/cleaned_properties.errors.csv`.
+
+The cleaner reads the PPR CSV and produces the `CleanedPropertyListing` fields defined in [`schema.py`](../../src/ireland_property_analysis/schema.py). The current `id` is assigned from the CSV line number (starting at line 2), so it is only a stable reference within a specific raw-file snapshot. Use the raw-file or cleaned-file hash alongside the ID; do not treat the ID alone as a permanent property identifier.
+
+## Transformations and known limitations
+
+The current cleaning behavior is implemented in [`ingestion.py`](../../src/ireland_property_analysis/ingestion.py) and [`utils.py`](../../src/ireland_property_analysis/utils.py). Treat these as implementation details to verify, not as independently validated property-market rules.
+
+- **Sale date:** The source column is labelled `Date of Sale (dd/mm/yyyy)`, but parsing currently calls `dateutil` without explicitly setting `dayfirst=True`. Verify date interpretation before making time-based claims.
+- **Price:** Currency parsing removes characters other than digits and periods. If a record is marked VAT-exclusive, the cleaner multiplies its price by 1.135, based on an assumed 13.5% rate. Treat that adjusted value as a project calculation, not as the unmodified source price or a verified historical tax determination.
+- **Area and price per square metre:** The cleaner takes the first number in `Property Size Description` as the area and divides the cleaned price by it. It does not verify units or interpret ranges and qualifiers. Check the source description before relying on `price_per_sq_m`.
+- **Failed records:** Invalid records are excluded from the cleaned Parquet output and counted in the CLI's report/error CSVs. An absent record may therefore mean it failed cleaning; it does not establish that the property or source row did not exist.
+- **Scope:** The README describes results as exploratory and says an unusual value does not prove fraud. Preserve that limitation in any user-facing explanation.
+
+## Rules and evidence policy
+
+The cleaning code contains validation and conversion behavior, but there is not yet a separately reviewed domain-rule document defining property anomalies. Do not present a model threshold or a heuristic as an official property rule. Add a rule to the trusted rule set only with its definition, source, scope, and limitations documented.
+
+Every explanation should be traceable to:
+
+1. The cleaned-data snapshot (path and SHA-256).
+2. The record ID and field names/values used as evidence.
+3. Any applicable documented rule ID and its source.
+
+Retrieve numeric facts by exact record/field lookup, then validate citations and values against the same snapshot. If the record, rule, or supporting evidence is missing or conflicting, report insufficient evidence rather than filling gaps with model-generated claims.
+
+## Snapshot handling
+
+The raw PPR CSV, cleaned Parquet file, RTB workbook, and generated output directory were untracked in the working tree when this note was written. The hashes above identify the local files inspected; they do not make those files available to a fresh checkout. Obtain source data from its publisher and regenerate the cleaned snapshot when those files are unavailable.
+
+Whenever the data is refreshed, record the source download date, raw-file SHA-256, cleaning command/code version, cleaned-file SHA-256, and ingestion totals. Explanations and evaluation cases should identify the snapshot they expect. The CLI accepts an explicit output path and otherwise defaults to `cleaned_properties.parquet` in the current directory, so pass the intended path explicitly.
