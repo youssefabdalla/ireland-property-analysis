@@ -44,10 +44,10 @@ def adjust_price_for_vat(price: Decimal, vat_exclusive: bool) -> Decimal:
 def parse_area_sqm(raw_area: str) -> Decimal:
     """Read the first area value from a size description."""
     if not raw_area:
-        raise PropertyRawDataValidationError("raw_area must not be None or empty")
+        raise PropertyRawDataValidationError("area specification must not be None or empty")
 
     # Use regex to find the first occurrence of a number (integer or decimal)
     match = re.search(r"[0-9]+\.?[0-9]*", raw_area)
     if match:
         return Decimal(match.group())
-    raise PropertyRawDataValidationError("No valid number found in raw_area")
+    raise PropertyRawDataValidationError("Invalid area specification")

@@ -6,15 +6,9 @@ from ireland_property_analysis import ingestion
 from ireland_property_analysis.exceptions import PropertyRawDataValidationError
 
 
-def test_iter_raw_csv_rows_uses_detected_encoding_and_yields_rows(
-    tmp_path, monkeypatch
-):
+def test_iter_raw_csv_rows_uses_detected_encoding_and_yields_rows(tmp_path, monkeypatch):
     csv_path = tmp_path / "properties.csv"
-    csv_path.write_bytes(
-        "address,price\n"
-        '"12 Main Street, Dublin","€250,000"\n'
-        'Café Road,"€310,500"\n'.encode("cp1252")
-    )
+    csv_path.write_bytes('address,price\n"12 Main Street, Dublin","€250,000"\nCafé Road,"€310,500"\n'.encode("cp1252"))
     encoding_detector = Mock(return_value="cp1252")
     monkeypatch.setattr(ingestion, "detect_file_encoding", encoding_detector)
 
@@ -34,18 +28,14 @@ def test_iter_raw_csv_rows_uses_detected_encoding_and_yields_rows(
 def test_iter_raw_csv_rows_returns_no_rows_for_empty_file(tmp_path, monkeypatch):
     csv_path = tmp_path / "empty.csv"
     csv_path.write_text("")
-    monkeypatch.setattr(
-        ingestion, "detect_file_encoding", Mock(return_value="utf-8")
-    )
+    monkeypatch.setattr(ingestion, "detect_file_encoding", Mock(return_value="utf-8"))
 
     assert list(ingestion.iter_raw_csv_rows(csv_path)) == []
 
 
 def test_iter_raw_csv_rows_propagates_missing_file_error(tmp_path, monkeypatch):
     missing_path = tmp_path / "missing.csv"
-    monkeypatch.setattr(
-        ingestion, "detect_file_encoding", Mock(return_value="utf-8")
-    )
+    monkeypatch.setattr(ingestion, "detect_file_encoding", Mock(return_value="utf-8"))
 
     with pytest.raises(FileNotFoundError):
         list(ingestion.iter_raw_csv_rows(missing_path))
@@ -84,7 +74,5 @@ def test_parse_raw_property_listing_rejects_null_required_values(field_name):
     }
     row[field_name] = None
 
-    with pytest.raises(
-        PropertyRawDataValidationError, match="Missing required CSV value"
-    ):
+    with pytest.raises(PropertyRawDataValidationError, match="Missing required CSV value"):
         ingestion.parse_raw_property_listing(row)

@@ -1,0 +1,41 @@
+name: Pylint & QA
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+jobs:
+  lint:
+    name: Ruff Lint & Format
+    runs-on: ubuntu-latest
+    steps:
+      - name : Checkout code
+        uses: actions/checkout@v4
+       
+      - name: Install Poetry
+        run: pipx install poetry
+        
+      - name: Set up Python 3.13 & Cache
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: 'poetry'
+      
+      - name: Check Poetry lock file is up to date
+        run: poetry check --lock
+
+      - name: Install dev dependencies only
+        run: poetry install --no-interaction
+      
+      - name: Run Ruff Linter
+        run: poetry run ruff check .
+      
+      - name: Check Ruff formatting
+        run: poetry run ruff format --check .
+
+      - name: Run Pytest
+        run: poetry run pytest

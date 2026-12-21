@@ -21,13 +21,8 @@ class RawPropertyListing:
     is_full_market_price: bool = True
 
     def __post_init__(self):
-        if any(
-            value is None
-            for value in (self.date_of_sale, self.county, self.price, self.description)
-        ):
-            raise PropertyRawDataValidationError(
-                "date_of_sale, county, price, and description must not be None"
-            )
+        if any(value is None for value in (self.date_of_sale, self.county, self.price, self.description)):
+            raise PropertyRawDataValidationError("date_of_sale, county, price, and description must not be None")
         if not isinstance(self.price, str) or not self.price.strip():
             raise PropertyRawDataValidationError("price must be a non-empty string")
         if "Ć" in self.price:
@@ -53,9 +48,7 @@ class CleanedPropertyListing:
         if self.price <= 0:
             raise PropertyRawDataValidationError("price must be greater than 0")
         if self.price_per_sq_m <= 0:
-            raise PropertyRawDataValidationError(
-                "price_per_sq_m must be greater than 0"
-            )
+            raise PropertyRawDataValidationError("price_per_sq_m must be greater than 0")
 
 
 @dataclass(frozen=True)

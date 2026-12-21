@@ -13,9 +13,7 @@ from ireland_property_analysis.schema import (
 )
 
 
-def test_clean_properties_command_processes_once_and_writes_reports(
-    tmp_path, monkeypatch
-):
+def test_clean_properties_command_processes_once_and_writes_reports(tmp_path, monkeypatch):
     input_file = tmp_path / "input.csv"
     input_file.write_text("source\nfirst\nsecond\n")
     output_file = tmp_path / "out" / "cleaned.parquet"
@@ -39,9 +37,7 @@ def test_clean_properties_command_processes_once_and_writes_reports(
     process_mock = Mock(side_effect=process_records)
     monkeypatch.setattr(clean_properties_cli, "clean_properties_data", process_mock)
 
-    result = CliRunner().invoke(
-        clean_properties_cli.app, [str(input_file), str(output_file)]
-    )
+    result = CliRunner().invoke(clean_properties_cli.app, [str(input_file), str(output_file)])
 
     assert result.exit_code == 0, result.exception
     process_mock.assert_called_once()

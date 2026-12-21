@@ -1,5 +1,4 @@
 line-length = 120
-fix = true
 extend-exclude = ["*.parquet", "*.xlsx", "*.csv"]
 
 [lint]
