@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 jobs:
   lint:
-    name: Ruff Lint & Format
+    name: Ruff & Pytest
     runs-on: ubuntu-latest
     steps:
       - name : Checkout code
