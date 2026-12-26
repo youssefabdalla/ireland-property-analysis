@@ -1,13 +1,13 @@
 import csv
 from dataclasses import asdict
 from pathlib import Path
-from typing import Annotated
 
 import pandas as pd
 import typer
 
 from ireland_property_analysis.clean_properties import clean_properties_data
 from ireland_property_analysis.schema import IngestionRunReport
+from ireland_property_analysis.utils import find_project_root
 
 app = typer.Typer()
 
@@ -33,11 +33,14 @@ def _write_report_csvs(report: IngestionRunReport, output_file: Path) -> None:
 
 @app.command()
 def clean_properties(
-    input_file: Annotated[str, typer.Argument(help="Path to the input CSV file containing property data.")],
-    output_file: Annotated[
-        str,
-        typer.Argument(help="Path to the output Parquet file for cleaned property data."),
-    ] = "cleaned_properties.parquet",
+    input_file: str = typer.Option(
+        help="Path to the input CSV file containing property data.",
+        default=f"{find_project_root()}/data/raw/raw_property_data.csv",
+    ),
+    output_file: str = typer.Option(
+        help="Path to the output Parquet file for cleaned property data.",
+        default=f"{find_project_root()}/data/cleaned/cleaned_properties.parquet",
+    ),
 ) -> None:
     """
     Clean the property data from the input CSV file.

@@ -13,10 +13,12 @@ dependencies = [
     "python-dateutil>=4.0.0,<5",
     "typer>=0.28.0,<0.29",
     "pyod (>=3.6.10,<4.0.0)",
+    "requests (>=2.34.2,<3.0.0)",
 ]
 
 [project.scripts]
-clean-properties = "ireland_property_analysis.cli.clean_properties_cli:app"
+clean-properties = "ireland_property_analysis.cli.clean_data:app"
+download-raw = "ireland_property_analysis.cli.download_raw_data:app"
 
 [dependency-groups]
 dev = [

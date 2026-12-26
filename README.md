@@ -86,10 +86,28 @@ Example values from the project context:
 
 This project is still under active development.
 
-## Clean CSV CLI
+## Download and clean PPR data
 
-If you have the csv of PPR use the cli like this:
-`poetry run clean-properties sample-data/PPR-ALL.csv cleaned_properties.parquet`
+The `download-raw` command extracts the CSV from the source ZIP by default to
+`data/raw/raw_property_data.csv` and creates the parent directory if needed.
+Override the CSV destination with `--file`:
+
+```bash
+poetry run download-raw
+# or: poetry run download-raw --file data/raw/custom-ppr.csv
+```
+
+The temporary ZIP is removed after extraction. For a direct CSV download,
+disable extraction with `--no-is-zip`. The cleaner defaults to the downloaded
+CSV and writes `data/cleaned/cleaned_properties.parquet` plus its reports:
+
+```bash
+poetry run download-raw
+poetry run clean-properties
+```
+
+Override the cleaner paths with `--input-file` and `--output-file`. It also
+writes `.report.csv` and `.errors.csv` files beside the Parquet output.
 
 ## Data sources:
 
