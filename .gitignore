@@ -196,3 +196,6 @@ data/
 .ipynb_checkpoints/
 
 .devcontainer/devcontainer-lock.json
+
+## models
+models/models.joblib
