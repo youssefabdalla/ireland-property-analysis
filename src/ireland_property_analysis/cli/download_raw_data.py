@@ -9,17 +9,21 @@ import typer
 from ireland_property_analysis.utils import find_project_root
 
 app = typer.Typer()
+DEFAULT_RAW_FILE = find_project_root() / "data" / "raw" / "raw_property_data.csv"
+DEFAULT_DOWNLOAD_URL = (
+    "https://www.propertypriceregister.ie/website/npsra/ppr/npsra-ppr.nsf/Downloads/PPR-ALL.zip/$FILE/PPR-ALL.zip"
+)
 
 
 @app.command()
 def download_raw_data(
     file: str = typer.Option(
         help="File path and name to save the downloaded raw property data.",
-        default=f"{find_project_root()}/data/raw/raw_property_data.csv",
+        default=str(DEFAULT_RAW_FILE),
     ),
     url: str = typer.Option(
         help="URL to download the raw property data from.",
-        default="https://www.propertypriceregister.ie/website/npsra/ppr/npsra-ppr.nsf/Downloads/PPR-ALL.zip/$FILE/PPR-ALL.zip",
+        default=DEFAULT_DOWNLOAD_URL,
     ),
     is_zip: bool = typer.Option(
         True,
@@ -30,7 +34,7 @@ def download_raw_data(
     """
     Download raw property data from the source.
     """
-    output_path = Path(file) if file else Path(f"{find_project_root()}/data/raw/raw_property_data.csv")
+    output_path = Path(file) if file else find_project_root() / "data" / "raw" / "raw_property_data.csv"
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     response = requests.get(url, stream=True)

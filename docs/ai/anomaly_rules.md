@@ -2,45 +2,41 @@
 
 ## Status and scope
 
-This document describes the anomaly-detection experiment implemented in
-[`notebooks/od.ipynb`](../../notebooks/od.ipynb). It is a human-review aid for
-cleaned Irish property-sale records, not a finding about the seller, buyer,
-sale, or property value.
+This document describes the anomaly policy and supported model pipeline for
+cleaned Irish property-sale records. It is a human-review aid, not a finding
+about the seller, buyer, sale, or property value.
 
 A detector flag means only:
 
-> This record is unusual relative to the complete in-sample cleaned PPR
-> reference dataset and feature setup used by the notebook.
+> This record is unusual relative to the cleaned PPR reference dataset and
+> feature setup used by the fitted detectors.
 
 It does **not** mean fraud, an incorrect sale, a bad valuation, or a validated
 risk. It is also not a probability. The four votes describe overlap in the
-detectors' flags for this notebook configuration; they do not establish
+detectors' flags for this model configuration; they do not establish
 accuracy or risk.
 
 ## Use case and reference snapshot
 
-The notebook is trying to identify cleaned properties with unusual
+The anomaly pipeline identifies cleaned properties with unusual
 `price_per_sq_m` values for human review. It also includes sale timing,
 county, and full-market-price status in the model inputs.
 
 The repository's cleaned PPR snapshot is documented in
 [`docs/ai/sources.md`](sources.md):
 
-- Cleaned path: `processed-data/cleaned_properties.parquet`
-- Cleaned SHA-256:
-  `52705a6e5cf127175da7028a6c388af2a4cc158a2f199c78ff3d835ade1a2500`
-- Raw PPR CSV path after extraction: `data/raw/PPR-ALL.csv`
-- Raw SHA-256:
-  `9449673de6b7e674909b5afaf386f2086f0f3bcadc6fd6573d25f00026a68b60`
-- Cleaning/code version: package `0.1.0`, Git commit
-  `e66ebb50001717365a6f501ba7ccbf842035ec31`
-- Current cleaned row count recorded in the provenance: 52,838
+- Cleaned path: `data/cleaned/cleaned_properties.parquet`
+- Current cleaned SHA-256: recorded in `models/model_metadata.json`.
+- Raw PPR CSV path after extraction: `data/raw/raw_property_data.csv`
+- Current raw SHA-256: recorded in `models/model_metadata.json`.
+- Data cleaning implementation inspected: package `0.1.0`, Git commit
+  `4031ac8aa38d7984d42d6226f4f3f1a3e1e29a10`
+- Model training: [`training.py`](../../src/ireland_property_analysis/anomaly/training.py)
+- Cleaned row count and trained snapshot hash: recorded in
+  `models/model_metadata.json`.
 
-The cleaned snapshot itself was inspected and contains 52,838 rows. It contains
-no missing values in `date_of_sale`, `county`, `price_per_sq_m`, or
-`is_full_market_price`, and no non-finite `price_per_sq_m` value. The notebook
-reads this snapshot directly and fits all four detectors on the same usable
-rows; there is no train/test split.
+The training module fits all four detectors on the same usable rows. There is
+no train/test split.
 
 ## Implemented feature and preprocessing specification
 
@@ -51,8 +47,8 @@ The core source fields are:
 - `price_per_sq_m`
 - `is_full_market_price`
 
-For a record to enter the model matrix, the notebook first removes rows with a
-missing value in any of those four fields.
+For a record to enter the model matrix, the shared feature-preparation code
+first removes rows with a missing value in any of those four fields.
 
 It then derives and combines the following features:
 
@@ -64,15 +60,13 @@ It then derives and combines the following features:
 | County | One-hot/dummy encoding of `county`, prefixed with `county`, represented as integers |
 | Full market price | Converted with `astype(int)` |
 
-The final matrix is named `X` in the notebook. County dummy columns are
-generated from the in-sample usable rows, so the exact county column set is
-the set present in that snapshot; it is **to be confirmed** from a future
-persisted run or export.
+The training matrix contains the listed features and county dummy columns.
+The exact county columns from training are saved in the model artifact and
+reused during inference.
 
-The notebook after feature derivation drops rows with missing `sale_year`,
-`month_sin`, `month_cos`, or `log_price_per_sq_m`. It does not save the
-excluded-row list or report an excluded-row count. The `X` index is used to
-align the scored records.
+The shared feature-preparation code also drops rows with missing `sale_year`,
+`month_sin`, `month_cos`, or `log_price_per_sq_m`. It preserves source row
+indices so scores remain aligned with the cleaned records.
 
 ## Library and model versions
 
@@ -84,9 +78,7 @@ Verified dependency versions in [`pyproject.toml`](../../pyproject.toml) and
 - pandas: `2.3.3`
 - NumPy: `2.5.3`
 - PyArrow: `26.0.1`
-- Matplotlib: `3.11.2`
 - Project/package: `0.1.0`
-- Notebook-recorded kernel Python: `3.13.18`
 - Project-supported Python range: `>=3.12,<3.14`
 
 Exact versions of the execution environment and a run-level package
@@ -95,21 +87,20 @@ results outside this repository state.
 
 ## The four detectors
 
-The exact detector names and settings implemented in the notebook are:
+The training module uses these detector classes and settings:
 
-| Detector | Notebook class | Settings |
+| Detector | Class | Settings |
 |---|---|---|
 | KNN | `pyod.models.knn.KNN` | `n_neighbors=20`, `contamination=0.01` |
 | LOF | `pyod.models.lof.LOF` | `n_neighbors=20`, `contamination=0.01` |
 | Isolation Forest | `pyod.models.iforest.IForest` | `n_estimators=200`, `contamination=0.01`, `random_state=42` |
 | ECOD | `pyod.models.ecod.ECOD` | `contamination=0.01` |
 
-For every detector, the notebook:
+For every detector, the training module calls `fit(X)` and saves the fitted
+estimator. During inference, the scoring module:
 
-1. Calls `model.fit(X)`.
-2. Reads `model.decision_scores_` into `<Detector>_score`.
-3. Reads `model.labels_.astype(bool)` into `<Detector>_flag`.
-4. Uses PyOD's fitted `model.threshold_` to visualize the flag threshold.
+1. Calls `decision_function(X)` for `<Detector>_score`.
+2. Calls `predict(X)` for `<Detector>_flag`.
 
 Accordingly:
 
@@ -118,39 +109,50 @@ Accordingly:
 - Isolation Forest flag = a record whose PyOD IForest label is `True`.
 - ECOD flag = a record whose PyOD ECOD label is `True`.
 
-The configured contamination is `0.01` (1%) for each detector. The actual
-numeric `model.threshold_` value is produced during fit and is not persisted
-by the notebook. Its numeric value for the cleaned snapshot is therefore
-**to be confirmed** from a rerun that saves thresholds and scores.
+The configured contamination is `0.01` (1%) for each detector. The fitted
+`threshold_` is stored inside each estimator in `models/models.joblib`, but
+the scoring JSON does not currently include those thresholds.
+
+## Stable rule IDs
+
+### ANOMALY-REVIEW-001: Detector flags are human-review signals
+
+When at least one detector flags a record, report the result only as a signal
+to review the record relative to this model's reference data and feature
+setup. The flags are not probabilities and do not establish fraud, an
+incorrect sale, a bad valuation, or a validated risk. Explanations citing this
+rule must also cite the record fields retrieved from the same cleaned
+snapshot.
+
+This is a project interpretation policy for the anomaly detectors, not an
+official property-market rule. Its source is the detector configuration and
+limitations documented in this file.
 
 ## Missing and unusable inputs
 
 - Rows missing `date_of_sale`, `county`, `price_per_sq_m`, or
   `is_full_market_price` are excluded before feature construction.
 - Rows with invalid or missing derived `sale_year`, month, or log-price values
-  are dropped in the notebook's second `dropna` step.
+  are dropped by the shared feature-preparation function.
 - The current cleaned snapshot has no missing values in the four core fields
   and no non-finite price-per-square-metre values, so the verified snapshot
   reaches this filtering step without those core missing cases.
-- The notebook does not define an explicit row-level error column or a
-  score/flag fallback for excluded records.
-- Conversion behavior for unexpected non-numeric prices or invalid dates
-  outside the current snapshot is **to be confirmed** through a reproducible
-  run. In particular, a future implementation should define whether conversion
-  errors become excluded records, `NaN`, or retained unusable values.
+- Excluded records receive no score or flag in the current scoring output.
+- Invalid non-missing dates and non-numeric prices raise during feature
+  conversion; they are not converted into an `insufficient_evidence` result.
 
 An excluded or unscored record must not be interpreted as "detector says not
 unusual." It has no evidence at all under the current run.
 
 ## Consensus and review priority
 
-The notebook defines:
+The scoring module defines:
 
 ```text
 vote_count = sum(
   KNN_flag,
   LOF_flag,
-  Isolation_Forest_flag,
+  Isolation Forest_flag,
   ECOD_flag
 )
 ```
@@ -187,13 +189,20 @@ The future output/report should retain, at minimum:
 5. `vote_count` 0 through 4 and the applied `anomaly-consensus-v1` policy
    band.
 6. Library/model versions, detector settings, random seed, feature-schema
-   version, and notebook/package commit.
+   version, and training/package commit.
 7. Excluded/unscored status and the reason a record did not enter `X`.
 8. Manual-review outcome and label, if reviewed.
 
-The notebook currently only creates scored in-memory objects and plots; it does
-not save a scored CSV/Parquet report or persisted thresholds in a repository
-output directory.
+The supported training command is `poetry run train-anomaly-models`; it uses
+the shared feature preparation and writes the fitted preprocessing objects
+and detectors to `models/models.joblib`. The `detect-anomaly` CLI writes JSON
+rows containing the source record, detector scores and flags, snapshot
+SHA-256, and a templated explanation with its cited fields and rule IDs.
+The `explanation` value is `null` when no detector flags a record; failed
+evidence checks return `insufficient_evidence` with a reason instead of
+explanation text. Fitted thresholds are stored in the model artifact but are
+not included in the scored JSON. Generated output is not tracked in the
+repository.
 
 ## Manual-review plan
 
@@ -238,8 +247,9 @@ review queue, not an accuracy result.
 - County one-hot columns, StandardScaler fitting, and the contamination
   threshold are snapshot-specific. Re-running on refreshed data can change
   every flag.
-- There is no persisted record-level output, numeric threshold table, or
-  reviewed-label dataset in the repository.
+- The CLI can generate record-level JSON, but no generated scoring output,
+  numeric threshold table, or reviewed-label dataset is tracked in the
+  repository.
 - A cleaned-data `id` is only stable within the specific raw-data snapshot,
   per [`docs/ai/sources.md`](sources.md).
 - Score magnitudes are detector-specific and cannot be compared directly or

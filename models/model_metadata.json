@@ -1,0 +1,17 @@
+{
+  "source": {
+    "raw_sha256": "d887dff9f96de8f996e98c652825768510823e8a7fd79e08ceaae753c267809f",
+    "cleaned_sha256": "f72337f3012327e57750a83567ae5cef80050e7dbeb36bdbda6696a6621168e3",
+    "cleaned_rows": 52848
+  },
+  "model": {
+    "trained_on_cleaned_sha256": "f72337f3012327e57750a83567ae5cef80050e7dbeb36bdbda6696a6621168e3",
+    "training_rows": 52848,
+    "thresholds": {
+      "KNN": 1.3801198398408934,
+      "LOF": 41995448.83165196,
+      "Isolation Forest": -0.0,
+      "ECOD": 14.52021217535126
+    }
+  }
+}

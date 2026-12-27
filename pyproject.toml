@@ -19,6 +19,9 @@ dependencies = [
 [project.scripts]
 clean-properties = "ireland_property_analysis.cli.clean_data:app"
 download-raw = "ireland_property_analysis.cli.download_raw_data:app"
+detect-anomaly = "ireland_property_analysis.cli.detect_anomaly:app"
+train-anomaly-models = "ireland_property_analysis.cli.train_anomaly:app"
+run-property-pipeline = "ireland_property_analysis.cli.run_pipeline:app"
 
 [dependency-groups]
 dev = [

@@ -1,6 +1,6 @@
 # Trusted sources and data provenance
 
-**Checked:** 2026-12-24
+**Checked:** 2026-12-27
 **Purpose:** Identify the sources the property-issue explainer may rely on, how they become project data, and what must be verified before making claims.
 
 ## Source of truth
@@ -15,25 +15,25 @@ Markdown documents are for source provenance and documented rules; they are not 
 
 - **Publisher/source:** Property Price Register download site.
 - **Official download:** [PPR-ALL.zip](https://www.propertypriceregister.ie/website/npsra/ppr/npsra-ppr.nsf/Downloads/PPR-ALL.zip/$FILE/PPR-ALL.zip)
-- **Downloaded raw CSV default path:** `data/raw/raw_property_data.csv`
-- **Archive handling:** ZIP downloads are extracted to the `--file` path by default, and the temporary ZIP is removed. Use `--no-is-zip` when the URL returns a CSV directly.
-- **Raw CSV SHA-256:** `9449673de6b7e674909b5afaf386f2086f0f3bcadc6fd6573d25f00026a68b60`
-- **Cleaned file path for the documented snapshot:** Repository-relative `processed-data/cleaned_properties.parquet`
-- **Cleaned file SHA-256:** `52705a6e5cf127175da7028a6c388af2a4cc158a2f199c78ff3d835ade1a2500`
-- **Cleaning/code version:** Package `0.1.0` at Git commit `e66ebb50001717365a6f501ba7ccbf842035ec31`
+- **Downloaded raw CSV path:** `data/raw/raw_property_data.csv`
+- **Archive handling:** `download-raw` extracts the first CSV in the ZIP to the `--file` path by default, then removes the temporary ZIP. Use `--no-is-zip` when the URL returns a CSV directly.
+- **Latest raw CSV SHA-256:** Recorded in `models/model_metadata.json` after a pipeline run or when `train-anomaly-models` is given `--raw-file`.
+- **Cleaned file path used by `clean-properties` and anomaly detection:** `data/cleaned/cleaned_properties.parquet`
+- **Latest cleaned-file SHA-256:** Recorded in `models/model_metadata.json` after a successful training or pipeline run.
+- **Data download/cleaning implementation inspected:** Package `0.1.0` at Git commit `4031ac8aa38d7984d42d6226f4f3f1a3e1e29a10`
+- **Model training implementation:** [`training.py`](../../src/ireland_property_analysis/anomaly/training.py), invoked with `poetry run train-anomaly-models`
 - **Cleaning implementation:** [`clean_properties.py`](../../src/ireland_property_analysis/clean_properties.py), [`ingestion.py`](../../src/ireland_property_analysis/ingestion.py), [`utils.py`](../../src/ireland_property_analysis/utils.py), and [`clean_data.py`](../../src/ireland_property_analysis/cli/clean_data.py)
-- **Rows in that cleaned snapshot:** 52,838
+- **Cleaned row count:** Recorded in `models/model_metadata.json`.
 - **Regenerate with:**
 
   ```bash
-  poetry run download-raw
-  poetry run clean-properties
+  poetry run run-property-pipeline
   ```
 
-  `download-raw` accepts `--file` to select a different CSV destination.
-  `clean-properties` defaults to `data/raw/raw_property_data.csv` and writes
-  `data/cleaned/cleaned_properties.parquet`, plus report and error CSVs beside
-  the Parquet file. Override its paths with `--input-file` and `--output-file`.
+  Use `--help` to override file paths or source URL. If the cleaned snapshot
+  differs from the one used to train the saved models, the pipeline fails
+  unless `--force-retrain` is supplied. The first run trains automatically
+  when model artifacts or metadata are missing.
 
 The cleaner reads the PPR CSV and produces the `CleanedPropertyListing` fields defined in [`schema.py`](../../src/ireland_property_analysis/schema.py). The current `id` is assigned from the CSV line number (starting at line 2), so it is only a stable reference within a specific raw-file snapshot. Use the raw-file or cleaned-file hash alongside the ID; do not treat the ID alone as a permanent property identifier.
 
@@ -49,7 +49,7 @@ The current cleaning behavior is implemented in [`ingestion.py`](../../src/irela
 
 ## Rules and evidence policy
 
-The cleaning code contains validation and conversion behavior, but there is not yet a separately reviewed domain-rule document defining property anomalies. Do not present a model threshold or a heuristic as an official property rule. Add a rule to the trusted rule set only with its definition, source, scope, and limitations documented.
+The cleaning code contains validation and conversion behavior, but these are not independently reviewed property-market rules. The anomaly policy has the stable ID `ANOMALY-REVIEW-001`; it documents how to interpret detector flags as review signals, not a domain rule for determining whether a sale is wrong. Do not present a model threshold or heuristic as an official property rule. Add any future rule to the trusted rule set only with its definition, source, scope, and limitations documented.
 
 Every explanation should be traceable to:
 
@@ -61,6 +61,6 @@ Retrieve numeric facts by exact record/field lookup, then validate citations and
 
 ## Snapshot handling
 
-The raw PPR CSV, cleaned Parquet file, RTB workbook, and generated output directory were untracked in the working tree when this note was written. The hashes above identify the local files inspected; they do not make those files available to a fresh checkout. Obtain source data from its publisher and regenerate the cleaned snapshot when those files are unavailable.
+The raw PPR CSV and cleaned Parquet file are generated local inputs and are not tracked in the repository. Obtain source data from its publisher and regenerate the cleaned snapshot with the documented pipeline when those files are unavailable.
 
 Whenever the data is refreshed, record the source download date, raw-file SHA-256, cleaning command/code version, cleaned-file SHA-256, and ingestion totals. Explanations and evaluation cases should identify the snapshot they expect. The cleaner defaults to `data/raw/raw_property_data.csv` and `data/cleaned/cleaned_properties.parquet`; override these paths when processing a different snapshot.
