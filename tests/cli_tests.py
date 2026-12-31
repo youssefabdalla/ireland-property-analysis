@@ -1,7 +1,6 @@
 from datetime import date
 from decimal import Decimal
 from io import BytesIO
-from pathlib import Path
 from unittest.mock import Mock
 from zipfile import ZipFile
 
@@ -106,5 +105,6 @@ def test_scoring_commands_default_to_parquet_output():
     for app in (detect_anomaly.app, run_pipeline.app):
         command = get_command(app)
         defaults = {parameter.name: parameter.default for parameter in command.params}
+        output_file = defaults["output_file"]
 
-        assert defaults["output_file"].endswith("scored_properties.parquet")
+        assert isinstance(output_file, str) and output_file.endswith("scored_properties.parquet")

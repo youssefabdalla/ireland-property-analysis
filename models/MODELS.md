@@ -91,3 +91,30 @@ explicitly rather than silently added to the model input.
 For KNN and LOF, inference scores on the training rows can differ from the
 stored fit-time `decision_scores_`; scoring uses inference methods so the CLI
 output columns are consistent.
+
+## Scoring a single record
+
+`score_record` scores one property against the fitted detectors and returns a
+`scored`, `unscorable`, or `insufficient_evidence` result instead of raising. It
+accepts a `PropertyRecordInput`, a mapping, or a Series, in either cleaned or raw
+PPR column naming, and checks the cleaned snapshot hash before scoring.
+
+```python
+from ireland_property_analysis.anomaly.models import load_model_artifacts
+from ireland_property_analysis.anomaly.scoring import score_record
+
+artifacts = load_model_artifacts("models/models.joblib")
+result = score_record(
+    {"date_of_sale": "2015-06-15", "county": "Dublin", "price_per_sq_m": 14800.0},
+    artifacts=artifacts,
+)
+```
+
+Records with a missing field, an unknown county, or a `price_per_sq_m` that is
+zero, `NaN`, or infinite return `unscorable` with a `reason_code` and `reason`.
+
+Detector flags and vote counts match batch scoring. Raw detector scores are only
+approximately comparable: pyod's ECOD and LOF recompute neighbourhood statistics
+over the rows passed to `decision_function`, so a single-row query can differ
+slightly from the same row scored inside a full batch. A flag can therefore flip
+when a score sits within that margin of the fitted threshold.
