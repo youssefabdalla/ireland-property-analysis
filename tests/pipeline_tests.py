@@ -27,12 +27,11 @@ def _mock_pipeline_stages(monkeypatch, cleaned_contents: bytes) -> list[tuple[st
             sha256_file(raw_file),
             sha256_file(cleaned_file),
             1,
-            1,
             {"KNN": 1.0},
         )
         calls.append(("train",))
 
-    def detect(cleaned_file: str, output_file: str, models_file: str) -> None:
+    def detect(cleaned_file: str, output_file: str, models_file: str, _metadata_file: str) -> None:
         calls.append(("detect", cleaned_file, output_file, models_file))
 
     monkeypatch.setattr(run_pipeline, "download_raw_data", download)
@@ -46,7 +45,7 @@ def _run(tmp_path: Path, force_retrain: bool = False) -> None:
     run_pipeline.run_pipeline(
         str(tmp_path / "raw.csv"),
         str(tmp_path / "cleaned.parquet"),
-        str(tmp_path / "scored.json"),
+        str(tmp_path / "scored.parquet"),
         str(tmp_path / "models.joblib"),
         str(tmp_path / "model_metadata.json"),
         "https://example.test/source.zip",
@@ -62,7 +61,7 @@ def test_pipeline_trains_initial_model_then_detects(tmp_path, monkeypatch):
 
     assert [call[0] for call in calls] == ["download", "clean", "train", "detect"]
     metadata = json.loads((tmp_path / "model_metadata.json").read_text())
-    assert metadata["model"]["trained_on_cleaned_sha256"] == sha256_file(tmp_path / "cleaned.parquet")
+    assert metadata["source"]["cleaned_sha256"] == sha256_file(tmp_path / "cleaned.parquet")
 
 
 def test_pipeline_fails_on_changed_cleaned_snapshot_without_force(tmp_path, monkeypatch):
@@ -73,7 +72,6 @@ def test_pipeline_fails_on_changed_cleaned_snapshot_without_force(tmp_path, monk
         tmp_path / "model_metadata.json",
         "old-raw-hash",
         "old-cleaned-hash",
-        1,
         1,
         {"KNN": 1.0},
     )
@@ -93,7 +91,6 @@ def test_pipeline_force_retrains_and_updates_metadata(tmp_path, monkeypatch):
         "old-raw-hash",
         "old-cleaned-hash",
         1,
-        1,
         {"KNN": 1.0},
     )
 
@@ -102,7 +99,7 @@ def test_pipeline_force_retrains_and_updates_metadata(tmp_path, monkeypatch):
     assert [call[0] for call in calls] == ["download", "clean", "train", "detect"]
     metadata = json.loads((tmp_path / "model_metadata.json").read_text())
     assert metadata["source"]["raw_sha256"] == sha256_file(tmp_path / "raw.csv")
-    assert metadata["model"]["trained_on_cleaned_sha256"] == sha256_file(tmp_path / "cleaned.parquet")
+    assert metadata["source"]["cleaned_sha256"] == sha256_file(tmp_path / "cleaned.parquet")
 
 
 def test_pipeline_reuses_matching_model_and_updates_latest_raw_hash(tmp_path, monkeypatch):
@@ -116,7 +113,6 @@ def test_pipeline_reuses_matching_model_and_updates_latest_raw_hash(tmp_path, mo
         "previous-raw-hash",
         sha256_file(cleaned_file),
         1,
-        1,
         {"KNN": 1.0},
     )
 
@@ -125,4 +121,4 @@ def test_pipeline_reuses_matching_model_and_updates_latest_raw_hash(tmp_path, mo
     assert [call[0] for call in calls] == ["download", "clean", "detect"]
     metadata = json.loads((tmp_path / "model_metadata.json").read_text())
     assert metadata["source"]["raw_sha256"] == sha256_file(tmp_path / "raw.csv")
-    assert metadata["model"]["trained_on_cleaned_sha256"] == sha256_file(tmp_path / "cleaned.parquet")
+    assert metadata["source"]["cleaned_sha256"] == sha256_file(tmp_path / "cleaned.parquet")

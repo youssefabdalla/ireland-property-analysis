@@ -75,3 +75,70 @@ def test_get_features_rejects_counties_missing_from_training_schema(tmp_path, mo
 
     with pytest.raises(ValueError, match="County values not present during model training"):
         features.get_features(records_file)
+
+
+def test_get_record_features_matches_batch_features(tmp_path):
+    _write_artifacts(tmp_path / "models")
+    artifacts = features.load_model_artifacts(tmp_path / "models" / "models.joblib")
+    record = {
+        "date_of_sale": "01/03/2020",
+        "county": "Dublin",
+        "price_per_sq_m": 200,
+        "is_full_market_price": True,
+    }
+
+    batch = features.build_features(pd.DataFrame([record]), artifacts)
+    one = features.get_record_features(record, artifacts)
+
+    assert one["status"] == "ok"
+    pd.testing.assert_frame_equal(one["features"], batch)
+
+
+@pytest.mark.parametrize(
+    ("record", "reason_code"),
+    [
+        ({"county": "Dublin", "price_per_sq_m": 200}, "missing_field"),
+        ({"date_of_sale": "01/03/2020", "price_per_sq_m": 200}, "missing_field"),
+        ({"date_of_sale": "01/03/2020", "county": "Galway", "price_per_sq_m": 200}, "unknown_county"),
+        ({"date_of_sale": "01/03/2020", "county": "Dublin", "price_per_sq_m": 0}, "invalid_price"),
+        ({"date_of_sale": "01/03/2020", "county": "Dublin", "price_per_sq_m": np.inf}, "invalid_price"),
+    ],
+)
+def test_get_record_features_returns_unscorable(tmp_path, record, reason_code):
+    _write_artifacts(tmp_path / "models")
+    artifacts = features.load_model_artifacts(tmp_path / "models" / "models.joblib")
+
+    result = features.get_record_features(record, artifacts)
+
+    assert result["status"] == "unscorable"
+    assert result["reason_code"] == reason_code
+    assert result["reason"]
+
+
+def test_get_record_features_accepts_iso_and_raw_input(tmp_path):
+    _write_artifacts(tmp_path / "models")
+    artifacts = features.load_model_artifacts(tmp_path / "models" / "models.joblib")
+
+    iso_result = features.get_record_features(
+        {
+            "date_of_sale": "2020-03-01",
+            "county": "Cork",
+            "price_per_sq_m": 400,
+            "is_full_market_price": False,
+        },
+        artifacts,
+    )
+    raw_result = features.get_record_features(
+        {
+            "Date of Sale (dd/mm/yyyy)": "01/03/2020",
+            "County": "Cork",
+            "Price (€)": "€220,000",
+            "Property Size Description": "greater than 125 sq metres",
+            "VAT Exclusive": "No",
+            "Not Full Market Price": "No",
+        },
+        artifacts,
+    )
+
+    assert iso_result["status"] == "ok"
+    assert raw_result["status"] == "ok"

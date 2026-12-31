@@ -20,7 +20,6 @@ Markdown documents are for source provenance and documented rules; they are not 
 - **Latest raw CSV SHA-256:** Recorded in `models/model_metadata.json` after a pipeline run or when `train-anomaly-models` is given `--raw-file`.
 - **Cleaned file path used by `clean-properties` and anomaly detection:** `data/cleaned/cleaned_properties.parquet`
 - **Latest cleaned-file SHA-256:** Recorded in `models/model_metadata.json` after a successful training or pipeline run.
-- **Data download/cleaning implementation inspected:** Package `0.1.0` at Git commit `4031ac8aa38d7984d42d6226f4f3f1a3e1e29a10`
 - **Model training implementation:** [`training.py`](../../src/ireland_property_analysis/anomaly/training.py), invoked with `poetry run train-anomaly-models`
 - **Cleaning implementation:** [`clean_properties.py`](../../src/ireland_property_analysis/clean_properties.py), [`ingestion.py`](../../src/ireland_property_analysis/ingestion.py), [`utils.py`](../../src/ireland_property_analysis/utils.py), and [`clean_data.py`](../../src/ireland_property_analysis/cli/clean_data.py)
 - **Cleaned row count:** Recorded in `models/model_metadata.json`.
@@ -41,7 +40,7 @@ The cleaner reads the PPR CSV and produces the `CleanedPropertyListing` fields d
 
 The current cleaning behavior is implemented in [`ingestion.py`](../../src/ireland_property_analysis/ingestion.py) and [`utils.py`](../../src/ireland_property_analysis/utils.py). Treat these as implementation details to verify, not as independently validated property-market rules.
 
-- **Sale date:** The source column is labelled `Date of Sale (dd/mm/yyyy)`, but parsing currently calls `dateutil` without explicitly setting `dayfirst=True`. Verify date interpretation before making time-based claims.
+- **Sale date:** The source column is labelled `Date of Sale (dd/mm/yyyy)`.
 - **Price:** Currency parsing removes characters other than digits and periods. If a record is marked VAT-exclusive, the cleaner multiplies its price by 1.135, based on an assumed 13.5% rate. Treat that adjusted value as a project calculation, not as the unmodified source price or a verified historical tax determination.
 - **Area and price per square metre:** The cleaner takes the first number in `Property Size Description` as the area and divides the cleaned price by it. It does not verify units or interpret ranges and qualifiers. Check the source description before relying on `price_per_sq_m`.
 - **Failed records:** Invalid records are excluded from the cleaned Parquet output and counted in the CLI's report/error CSVs. An absent record may therefore mean it failed cleaning; it does not establish that the property or source row did not exist.

@@ -40,7 +40,7 @@ Detector scores are not probabilities or validated risk measures.
 | `download-raw` | Download the PPR source CSV. |
 | `clean-properties` | Create the cleaned property dataset. |
 | `train-anomaly-models` | Retrain the detectors and preprocessing objects and save model artifacts. |
-| `detect-anomaly` | Score cleaned records and write JSON with flags and checked explanations. |
+| `detect-anomaly` | Score cleaned records and write Parquet with flags and checked explanations. |
 | `run-property-pipeline` | Download, clean, check model freshness, optionally retrain, and detect anomalies end to end. |
 
 Run the pipeline from the repository root:
@@ -56,8 +56,8 @@ models; pass `--force-retrain` to fit new models and update the metadata.
 Changes to the raw CSV alone do not require retraining when the cleaned
 snapshot is byte-for-byte unchanged.
 
-The generated `models/model_metadata.json` stores the latest source hashes and
-row count alongside the model's training hash and fitted thresholds. Use
+The generated `models/model_metadata.json` stores the latest source hashes,
+row count, and fitted `model_thresholds`. Use
 `--help` with a command to see all options. Model artifact details are in
 [`models/MODELS.md`](models/MODELS.md).
 

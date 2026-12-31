@@ -9,7 +9,7 @@ import pandas as pd
 from typer.main import get_command
 from typer.testing import CliRunner
 
-from ireland_property_analysis.cli import clean_data, download_raw_data
+from ireland_property_analysis.cli import clean_data, detect_anomaly, download_raw_data, run_pipeline
 from ireland_property_analysis.exceptions import PropertyRawDataValidationError
 from ireland_property_analysis.schema import (
     CleanedPropertyListing,
@@ -100,3 +100,11 @@ def test_clean_properties_options_default_to_raw_and_clean_folders():
 
     assert defaults["input_file"] == str(project_root / "data" / "raw" / "raw_property_data.csv")
     assert defaults["output_file"] == str(project_root / "data" / "cleaned" / "cleaned_properties.parquet")
+
+
+def test_scoring_commands_default_to_parquet_output():
+    for app in (detect_anomaly.app, run_pipeline.app):
+        command = get_command(app)
+        defaults = {parameter.name: parameter.default for parameter in command.params}
+
+        assert defaults["output_file"].endswith("scored_properties.parquet")

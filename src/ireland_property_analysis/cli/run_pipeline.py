@@ -5,9 +5,10 @@ import typer
 from ireland_property_analysis.anomaly.features import default_cleaned_records_file
 from ireland_property_analysis.anomaly.metadata import (
     DEFAULT_MODEL_METADATA_FILE,
-    load_model_metadata,
+    CleanedSnapshotMismatchError,
     sha256_file,
     update_source_metadata,
+    verify_cleaned_snapshot,
 )
 from ireland_property_analysis.anomaly.training import DEFAULT_MODEL_FILE, train_model_artifacts
 from ireland_property_analysis.cli.clean_data import clean_properties
@@ -32,7 +33,7 @@ def run_pipeline(
         default=str(default_cleaned_records_file),
     ),
     output_file: str = typer.Option(
-        help="Path for the scored JSON output.",
+        help="Path for the scored Parquet output.",
         default=str(DEFAULT_SCORED_FILE),
     ),
     models_file: str = typer.Option(
@@ -62,7 +63,6 @@ def run_pipeline(
     clean_properties(raw_file, cleaned_file)
 
     raw_sha256 = sha256_file(raw_file)
-    cleaned_sha256 = sha256_file(cleaned_file)
     models_path = Path(models_file)
     metadata_path = Path(metadata_file)
 
@@ -70,26 +70,16 @@ def run_pipeline(
         train_model_artifacts(cleaned_file, models_file, raw_file, metadata_file)
     else:
         try:
-            metadata = load_model_metadata(metadata_path)
+            cleaned_sha256 = verify_cleaned_snapshot(metadata_path, cleaned_file)
+        except CleanedSnapshotMismatchError as error:
+            raise typer.BadParameter(f"{error}; rerun with --force-retrain.") from error
         except (OSError, ValueError) as error:
             raise typer.BadParameter(
                 f"Could not verify model metadata ({error}); rerun with --force-retrain."
             ) from error
-
-        model_metadata = metadata.get("model")
-        trained_on_hash = model_metadata.get("trained_on_cleaned_sha256") if isinstance(model_metadata, dict) else None
-        if not isinstance(trained_on_hash, str):
-            raise typer.BadParameter(
-                f"Could not verify the model's training hash in {metadata_path}; rerun with --force-retrain."
-            )
-        if trained_on_hash != cleaned_sha256:
-            raise typer.BadParameter(
-                "The cleaned-data hash differs from the model's training snapshot "
-                f"({trained_on_hash} != {cleaned_sha256}); rerun with --force-retrain."
-            )
         update_source_metadata(metadata_path, raw_sha256, cleaned_sha256)
 
-    detect_anomaly(cleaned_file, output_file, models_file)
+    detect_anomaly(cleaned_file, output_file, models_file, metadata_file)
     typer.echo("Property analysis pipeline completed.")
 
 

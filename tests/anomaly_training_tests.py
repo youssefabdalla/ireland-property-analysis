@@ -31,5 +31,5 @@ def test_train_model_artifacts_saves_models_compatible_with_inference(tmp_path):
     assert features.shape == (30, 7)
     assert artifacts["county_feature_names"] == ["county_Cork", "county_Dublin"]
     metadata = json.loads(metadata_file.read_text())
-    assert metadata["model"]["trained_on_cleaned_sha256"]
-    assert metadata["model"]["thresholds"]["KNN"] == artifacts["KNN_estimator"].threshold_
+    assert metadata["source"]["cleaned_sha256"]
+    assert metadata["model_thresholds"]["KNN"] == artifacts["KNN_estimator"].threshold_

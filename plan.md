@@ -81,51 +81,53 @@ Facts checked in the repo:
 
 ## 4. Must fix before building new features
 
-### 4.1 Date parsing bug (highest priority)
+### 4.1 Date parsing bug (highest priority)- DONE
 
-- `ingestion.py` parses `Date of Sale (dd/mm/yyyy)` **without**
-  `dayfirst=True`.
-- `features.py` uses `dayfirst=True`, but that does nothing on dates that
-  were already parsed.
-- About **35.9% of rows** have ambiguous dates (`day <= 12` and
-  `month <= 12`). The month distribution for those rows looks swapped.
-- This affects `month_sin` / `month_cos` features and the date shown to the
-  LLM.
+- ~~`ingestion.py` parses `Date of Sale (dd/mm/yyyy)` **without**
+  `dayfirst=True`.~~
+- ~~`features.py` uses `dayfirst=True`, but that does nothing on dates that
+  were already parsed.~~
+- ~~About **35.9% of rows** have ambiguous dates (`day <= 12` and
+  `month <= 12`). The month distribution for those rows looks swapped.~~
+- ~~This affects `month_sin` / `month_cos` features and the date shown to the
+  LLM.~~
 
-Fix:
+~~Fix:~~
 
-1. Add `dayfirst=True` in `ingestion.py`.
-2. Add a test: `01/03/2010` must become `2010-03-01`.
-3. Re-clean, retrain, and rescore. The snapshot hash will change.
+~~1. Add `dayfirst=True` in `ingestion.py`.~~
+~~2. Add a test: `01/03/2010` must become `2010-03-01`.~~
+~~3. Re-clean, retrain, and rescore. The snapshot hash will change.~~
 
-### 4.2 Snapshot check in `detect-anomaly`
+### 4.2 Snapshot check in `detect-anomaly` (DONE)
 
-`run_pipeline.py` checks the cleaned hash before scoring, but standalone
-`detect-anomaly` does not. Add a check against
-`trained_on_cleaned_sha256` from `models/model_metadata.json`, or include
-both hashes and return `insufficient_evidence` on mismatch.
+~~`run_pipeline.py` checks the cleaned hash before scoring, but standalone
+`detect-anomaly` does not. Add a check against~~
+~~`trained_on_cleaned_sha256` from `models/model_metadata.json`, or include
+both hashes and return `insufficient_evidence` on mismatch.~~
 
-### 4.3 Single-record feature path
+### 4.3 Single-record feature path(DONE)
 
-Refactor `features.py` into:
+~~Refactor `features.py` into:~~
 
-- `build_features(records, artifacts)` — shared logic.
-- `get_features(file, artifacts)` — existing file path.
-- `get_record_features(record, artifacts)` — one record.
+- ~~`build_features(records, artifacts)` — shared logic.~~
+- ~~`get_features(file, artifacts)` — existing file path.~~
+- ~~`get_record_features(record, artifacts)` — one record.~~
 
 Unknown county or missing fields must return a structured `unscorable`
 result with a reason, not raise or silently drop.
 
-### 4.4 Scored output for the app
+### 4.4 Scored output for the app(DONE)
 
-`scored_properties.json` is 28 MB and column-oriented. Add a small
-`scored_properties.parquet` sidecar for the Streamlit app. Keep the JSON
-format for compatibility.
+#### 4.4.1
+~~Remove JSON from the scored output and write only
+`scored_properties.parquet` for the Streamlit app.~~
 
-Store the nested `explanation` column as a JSON-encoded string, or flatten
-it into `explanation_status`, `explanation_text`, and `explanation_reason`.
-Do not write mixed `None`/dict objects directly to Parquet.
+#### 4.4.2
+~~Store the nested `explanation` column as a JSON-encoded string, or flatten
+it into `explanation_status`, `explanation_text`, and `explanation_reason`.~~
+~~Do not write mixed `None`/dict objects directly to Parquet.v
 
+_Following are deffered till implementation is needed_
 ### 4.5 Lazy paths for Docker and S3
 
 `find_project_root()` runs at import time and raises if `pyproject.toml` is
