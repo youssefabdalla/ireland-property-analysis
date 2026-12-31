@@ -48,7 +48,9 @@ def parse_raw_property_listing(
     """Convert a CSV row into a validated raw property listing."""
     try:
         id = _optional_csv_value(raw_record, "id")
-        date_of_sale = date_parser.parse(_required_csv_value(raw_record, "Date of Sale (dd/mm/yyyy)")).date()
+        date_of_sale = date_parser.parse(
+            _required_csv_value(raw_record, "Date of Sale (dd/mm/yyyy)"), dayfirst=True
+        ).date()
         county = _required_csv_value(raw_record, "County")
         price = _required_csv_value(raw_record, "Price (Ć)")
         description = _optional_csv_value(raw_record, "Description of Property")

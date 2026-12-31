@@ -7,6 +7,10 @@ from ireland_property_analysis.anomaly.features import PROJECT_ROOT
 DEFAULT_MODEL_METADATA_FILE = PROJECT_ROOT / "models" / "model_metadata.json"
 
 
+class CleanedSnapshotMismatchError(ValueError):
+    """Raised when the cleaned snapshot does not match the trained model snapshot."""
+
+
 def sha256_file(file: str | Path) -> str:
     digest = hashlib.sha256()
     with Path(file).open("rb") as stream:
@@ -20,8 +24,7 @@ def write_model_metadata(
     raw_sha256: str | None,
     cleaned_sha256: str,
     cleaned_rows: int,
-    training_rows: int,
-    thresholds: dict[str, float],
+    model_thresholds: dict[str, float],
 ) -> None:
     metadata = {
         "source": {
@@ -29,11 +32,7 @@ def write_model_metadata(
             "cleaned_sha256": cleaned_sha256,
             "cleaned_rows": cleaned_rows,
         },
-        "model": {
-            "trained_on_cleaned_sha256": cleaned_sha256,
-            "training_rows": training_rows,
-            "thresholds": thresholds,
-        },
+        "model_thresholds": model_thresholds,
     }
     output_path = Path(metadata_file)
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -45,11 +44,29 @@ def load_model_metadata(metadata_file: str | Path) -> dict[str, object]:
     if (
         not isinstance(metadata, dict)
         or not isinstance(metadata.get("source"), dict)
-        or not isinstance(metadata.get("model"), dict)
-        or not isinstance(metadata["model"].get("trained_on_cleaned_sha256"), str)
+        or not isinstance(metadata["source"].get("cleaned_sha256"), str)
+        or not isinstance(metadata.get("model_thresholds"), dict)
     ):
         raise ValueError(f"Invalid model metadata file: {metadata_file}")
     return metadata
+
+
+def verify_cleaned_snapshot(
+    metadata_file: str | Path,
+    cleaned_file: str | Path,
+) -> str:
+    """Verify that a cleaned snapshot matches the model's training snapshot."""
+    metadata = load_model_metadata(metadata_file)
+    cleaned_sha256 = sha256_file(cleaned_file)
+    source = metadata["source"]
+    if not isinstance(source, dict):
+        raise ValueError(f"Invalid model metadata file: {metadata_file}")
+    trained_on_hash = source["cleaned_sha256"]
+    if trained_on_hash != cleaned_sha256:
+        raise CleanedSnapshotMismatchError(
+            f"The cleaned-data hash differs from the model's training snapshot ({cleaned_sha256} != {trained_on_hash})"
+        )
+    return cleaned_sha256
 
 
 def update_source_metadata(

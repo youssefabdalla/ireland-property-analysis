@@ -195,13 +195,13 @@ The future output/report should retain, at minimum:
 
 The supported training command is `poetry run train-anomaly-models`; it uses
 the shared feature preparation and writes the fitted preprocessing objects
-and detectors to `models/models.joblib`. The `detect-anomaly` CLI writes JSON
+and detectors to `models/models.joblib`. The `detect-anomaly` CLI writes Parquet
 rows containing the source record, detector scores and flags, snapshot
 SHA-256, and a templated explanation with its cited fields and rule IDs.
 The `explanation` value is `null` when no detector flags a record; failed
 evidence checks return `insufficient_evidence` with a reason instead of
 explanation text. Fitted thresholds are stored in the model artifact but are
-not included in the scored JSON. Generated output is not tracked in the
+not included in the scored Parquet file. Generated output is not tracked in the
 repository.
 
 ## Manual-review plan

@@ -4,6 +4,7 @@ from pathlib import Path
 import pandas as pd
 
 from ireland_property_analysis.anomaly.explanations import (
+    flatten_explanation,
     render_scored_explanations,
     validate_and_render_explanation,
 )
@@ -145,3 +146,33 @@ def test_render_scored_explanations_leaves_unflagged_records_without_explanation
     explanations = render_scored_explanations(source_records, scored_records, snapshot_sha256)
 
     assert explanations == [None]
+
+
+def test_flatten_explanation_preserves_status_text_reason_and_nulls():
+    successful = {
+        "status": "ok",
+        "record_id": "123",
+        "explanation": "Record 123 was flagged. Rule ANOMALY-REVIEW-001: detector flags are a review signal.",
+        "evidence": {
+            "snapshot_sha256": "snapshot-hash",
+            "fields": {},
+            "detector_flags": {},
+            "rule_ids": [RULE_ID],
+        },
+    }
+
+    assert flatten_explanation(successful) == {
+        "explanation_status": "ok",
+        "explanation_text": "Record 123 was flagged.",
+        "explanation_reason": "Rule ANOMALY-REVIEW-001: detector flags are a review signal.",
+    }
+    assert flatten_explanation({"status": "insufficient_evidence", "reason": "snapshot_mismatch"}) == {
+        "explanation_status": "insufficient_evidence",
+        "explanation_text": None,
+        "explanation_reason": "snapshot_mismatch",
+    }
+    assert flatten_explanation(None) == {
+        "explanation_status": None,
+        "explanation_text": None,
+        "explanation_reason": None,
+    }

@@ -1,3 +1,4 @@
+from datetime import date
 from unittest.mock import Mock
 
 import pytest
@@ -41,27 +42,6 @@ def test_iter_raw_csv_rows_propagates_missing_file_error(tmp_path, monkeypatch):
         list(ingestion.iter_raw_csv_rows(missing_path))
 
 
-def test_parse_raw_property_listing_defaults_nullable_optional_values():
-    listing = ingestion.parse_raw_property_listing(
-        {
-            "Date of Sale (dd/mm/yyyy)": "01/01/2010",
-            "County": "Dublin",
-            "Price (Ć)": "€250,000",
-            "Address": None,
-            "Description of Property": None,
-            "VAT Exclusive": None,
-            "Property Size Description": None,
-            "Not Full Market Price": None,
-        }
-    )
-
-    assert listing.address == ""
-    assert listing.description == ""
-    assert listing.is_vat_exclusive is False
-    assert listing.size_description == ""
-    assert listing.is_full_market_price is True
-
-
 @pytest.mark.parametrize(
     "field_name",
     ["Date of Sale (dd/mm/yyyy)", "County", "Price (Ć)"],
@@ -76,3 +56,35 @@ def test_parse_raw_property_listing_rejects_null_required_values(field_name):
 
     with pytest.raises(PropertyRawDataValidationError, match="Missing required CSV value"):
         ingestion.parse_raw_property_listing(row)
+
+
+@pytest.fixture
+def valid_property_data():
+    return {
+        "Date of Sale (dd/mm/yyyy)": "01/01/2010",
+        "County": "Dublin",
+        "Price (Ć)": "€250,000",
+        "Address": None,
+        "Description of Property": None,
+        "VAT Exclusive": None,
+        "Property Size Description": None,
+        "Not Full Market Price": None,
+    }
+
+
+def test_parse_raw_property_listing_defaults_nullable_optional_values(valid_property_data):
+
+    listing = ingestion.parse_raw_property_listing(valid_property_data)
+
+    assert listing.address == ""
+    assert listing.description == ""
+    assert listing.is_vat_exclusive is False
+    assert listing.size_description == ""
+    assert listing.is_full_market_price is True
+
+
+def test_date_parsing_with_dayfirst(valid_property_data):
+    listing_with_date = valid_property_data.copy()
+    listing_with_date["Date of Sale (dd/mm/yyyy)"] = "01/03/2010"  # 1st March 2010
+    listing_with_ingested_date = ingestion.parse_raw_property_listing(listing_with_date)
+    assert listing_with_ingested_date.date_of_sale == date(2010, 3, 1)

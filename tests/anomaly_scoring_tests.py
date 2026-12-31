@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 from typer.testing import CliRunner
 
+from ireland_property_analysis.anomaly.metadata import sha256_file, write_model_metadata
 from ireland_property_analysis.anomaly.models import ModelArtifacts
 from ireland_property_analysis.anomaly.scoring import score_features
 from ireland_property_analysis.cli import detect_anomaly
@@ -57,7 +58,7 @@ def test_score_features_returns_notebook_columns_and_preserves_indexes():
 
 def test_detect_anomaly_writes_scored_records(tmp_path, monkeypatch):
     input_file = tmp_path / "cleaned.parquet"
-    output_file = tmp_path / "scored" / "properties.json"
+    output_file = tmp_path / "scored" / "properties.parquet"
     pd.DataFrame(
         {
             "record": ["skipped", "first", "second"],
@@ -68,8 +69,16 @@ def test_detect_anomaly_writes_scored_records(tmp_path, monkeypatch):
             "is_full_market_price": [True, True, False],
         }
     ).to_parquet(input_file, index=False)
-    features = pd.DataFrame({"value": [0, 1]}, index=[1, 2])
+    features = pd.DataFrame({"value": [0, -3]}, index=[1, 2])
     artifacts = _fake_artifacts()
+    metadata_file = tmp_path / "model_metadata.json"
+    write_model_metadata(
+        metadata_file,
+        "raw-hash",
+        sha256_file(input_file),
+        3,
+        {"KNN": 1.0, "LOF": 1.0, "Isolation Forest": 1.0, "ECOD": 1.0},
+    )
     monkeypatch.setattr(detect_anomaly, "load_model_artifacts", lambda _file: artifacts)
     monkeypatch.setattr(detect_anomaly, "get_features", lambda _file, _artifacts: features)
 
@@ -82,14 +91,52 @@ def test_detect_anomaly_writes_scored_records(tmp_path, monkeypatch):
             str(output_file),
             "--models-file",
             str(tmp_path / "models.joblib"),
+            "--metadata-file",
+            str(metadata_file),
         ],
     )
 
     assert result.exit_code == 0, result.exception
-    scored = pd.read_json(output_file)
+    assert output_file.exists()
+    scored = pd.read_parquet(output_file)
     assert scored["record"].tolist() == ["first", "second"]
-    assert scored["models_flagging"].tolist() == [2, 3]
+    assert scored["models_flagging"].tolist() == [2, 0]
     assert "KNN_score" in scored.columns
     snapshot_sha256 = hashlib.sha256(input_file.read_bytes()).hexdigest()
     assert scored["snapshot_sha256"].tolist() == [snapshot_sha256, snapshot_sha256]
-    assert scored["explanation"].map(lambda explanation: explanation["status"]).tolist() == ["ok", "ok"]
+    assert "explanation" not in scored.columns
+    assert scored["explanation_status"].tolist() == ["ok", None]
+    assert scored.loc[0, "explanation_text"].startswith("Record 1 was flagged by 2 of 4")
+    assert scored.loc[0, "explanation_reason"].startswith("Rule ANOMALY-REVIEW-001:")
+    assert pd.isna(scored.loc[1, "explanation_text"])
+    assert pd.isna(scored.loc[1, "explanation_reason"])
+
+
+def test_detect_anomaly_rejects_mismatched_cleaned_snapshot(tmp_path):
+    input_file = tmp_path / "cleaned.parquet"
+    pd.DataFrame({"id": ["1"], "county": ["Dublin"]}).to_parquet(input_file, index=False)
+    metadata_file = tmp_path / "model_metadata.json"
+    write_model_metadata(
+        metadata_file,
+        "raw-hash",
+        "different-cleaned-hash",
+        1,
+        {"KNN": 1.0, "LOF": 1.0, "Isolation Forest": 1.0, "ECOD": 1.0},
+    )
+
+    result = CliRunner().invoke(
+        detect_anomaly.app,
+        [
+            "--file",
+            str(input_file),
+            "--output-file",
+            str(tmp_path / "scored.parquet"),
+            "--models-file",
+            str(tmp_path / "models.joblib"),
+            "--metadata-file",
+            str(metadata_file),
+        ],
+    )
+
+    assert result.exit_code != 0
+    assert "cleaned-data hash differs" in result.output

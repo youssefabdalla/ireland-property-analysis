@@ -70,7 +70,6 @@ def train_model_artifacts(
         sha256_file(raw_file) if raw_file is not None else None,
         sha256_file(cleaned_records_file),
         len(source_records),
-        len(training_records),
         {
             "KNN": float(knn_estimator.threshold_),
             "LOF": float(lof_estimator.threshold_),

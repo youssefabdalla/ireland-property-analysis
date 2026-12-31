@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import Literal, TypedDict
+from typing import Final, Literal, TypedDict
 
 import numpy as np
 import pandas as pd
@@ -13,6 +13,8 @@ from ireland_property_analysis.utils import find_project_root
 
 DEFAULT_RULES_FILE = find_project_root() / "docs" / "ai" / "anomaly_rules.md"
 RULE_ID = "ANOMALY-REVIEW-001"
+EXPLANATION_STATUS_OK: Final = "ok"
+EXPLANATION_STATUS_INSUFFICIENT_EVIDENCE: Final = "insufficient_evidence"
 RULE_ID_PATTERN = re.compile(r"^###\s+(ANOMALY-[A-Z0-9-]+):", re.MULTILINE)
 EVIDENCE_FIELDS = ("date_of_sale", "county", "price_per_sq_m", "is_full_market_price")
 DETECTOR_FLAG_COLUMNS = {
@@ -45,6 +47,30 @@ class InsufficientEvidence(TypedDict):
 ExplanationResult = SuccessfulExplanation | InsufficientEvidence
 
 
+def flatten_explanation(
+    explanation: ExplanationResult | None,
+) -> dict[str, str | None]:
+    """Return a Parquet-friendly representation of an explanation result."""
+    status = explanation["status"] if explanation is not None else None
+
+    if explanation is None:
+        text = reason = None
+    elif explanation["status"] == EXPLANATION_STATUS_INSUFFICIENT_EVIDENCE:
+        text = None
+        reason = explanation["reason"]
+    else:
+        text, separator, reason = explanation["explanation"].partition(f" Rule {RULE_ID}: ")
+        if not separator:
+            raise ValueError(f"Explanation is missing its {RULE_ID} reason.")
+        reason = f"Rule {RULE_ID}: {reason}"
+
+    return {
+        "explanation_status": status,
+        "explanation_text": text,
+        "explanation_reason": reason,
+    }
+
+
 def _json_value(value: object) -> object:
     if value is None or value is pd.NA or value is pd.NaT:
         return None
@@ -68,23 +94,23 @@ def validate_and_render_explanation(
 ) -> ExplanationResult:
     """Validate one scored record against its source fields before rendering."""
     if not record_id:
-        return {"status": "insufficient_evidence", "reason": "invalid_record_id"}
+        return {"status": EXPLANATION_STATUS_INSUFFICIENT_EVIDENCE, "reason": "invalid_record_id"}
     if detector_result.get("snapshot_sha256") != snapshot_sha256:
-        return {"status": "insufficient_evidence", "reason": "snapshot_mismatch"}
+        return {"status": EXPLANATION_STATUS_INSUFFICIENT_EVIDENCE, "reason": "snapshot_mismatch"}
     if str(detector_result.get("id")) != record_id:
-        return {"status": "insufficient_evidence", "reason": "detector_record_mismatch"}
+        return {"status": EXPLANATION_STATUS_INSUFFICIENT_EVIDENCE, "reason": "detector_record_mismatch"}
     if record is None or str(record.get("id")) != record_id:
-        return {"status": "insufficient_evidence", "reason": "record_not_found_or_ambiguous"}
+        return {"status": EXPLANATION_STATUS_INSUFFICIENT_EVIDENCE, "reason": "record_not_found_or_ambiguous"}
     if any(field not in record or _json_value(record[field]) is None for field in EVIDENCE_FIELDS):
-        return {"status": "insufficient_evidence", "reason": "cited_field_missing"}
+        return {"status": EXPLANATION_STATUS_INSUFFICIENT_EVIDENCE, "reason": "cited_field_missing"}
     if RULE_ID not in available_rule_ids:
-        return {"status": "insufficient_evidence", "reason": "unknown_rule_id"}
+        return {"status": EXPLANATION_STATUS_INSUFFICIENT_EVIDENCE, "reason": "unknown_rule_id"}
 
     detector_flags = {}
     for name, column in DETECTOR_FLAG_COLUMNS.items():
         flag = detector_result.get(column)
         if not isinstance(flag, (bool, np.bool_)):
-            return {"status": "insufficient_evidence", "reason": "invalid_detector_result"}
+            return {"status": EXPLANATION_STATUS_INSUFFICIENT_EVIDENCE, "reason": "invalid_detector_result"}
         detector_flags[name] = bool(flag)
 
     vote_count = sum(detector_flags.values())
@@ -94,9 +120,9 @@ def validate_and_render_explanation(
         or not isinstance(reported_vote_count, (int, np.integer))
         or int(reported_vote_count) != vote_count
     ):
-        return {"status": "insufficient_evidence", "reason": "detector_votes_inconsistent"}
+        return {"status": EXPLANATION_STATUS_INSUFFICIENT_EVIDENCE, "reason": "detector_votes_inconsistent"}
     if vote_count == 0:
-        return {"status": "insufficient_evidence", "reason": "no_detector_flag"}
+        return {"status": EXPLANATION_STATUS_INSUFFICIENT_EVIDENCE, "reason": "no_detector_flag"}
 
     fields = {field: _json_value(record[field]) for field in EVIDENCE_FIELDS}
     flagged_detectors = [name for name, flagged in detector_flags.items() if flagged]
@@ -109,7 +135,7 @@ def validate_and_render_explanation(
         "or validated risk."
     )
     return {
-        "status": "ok",
+        "status": EXPLANATION_STATUS_OK,
         "record_id": record_id,
         "explanation": explanation,
         "evidence": {

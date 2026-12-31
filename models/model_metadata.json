@@ -1,17 +1,13 @@
 {
   "source": {
-    "raw_sha256": "d887dff9f96de8f996e98c652825768510823e8a7fd79e08ceaae753c267809f",
-    "cleaned_sha256": "f72337f3012327e57750a83567ae5cef80050e7dbeb36bdbda6696a6621168e3",
+    "raw_sha256": null,
+    "cleaned_sha256": "08d2c404df4da5901f6b1469d5e04fb1aff4d7ec94ede8ba4f97adb1e822d19b",
     "cleaned_rows": 52848
   },
-  "model": {
-    "trained_on_cleaned_sha256": "f72337f3012327e57750a83567ae5cef80050e7dbeb36bdbda6696a6621168e3",
-    "training_rows": 52848,
-    "thresholds": {
-      "KNN": 1.3801198398408934,
-      "LOF": 41995448.83165196,
-      "Isolation Forest": -0.0,
-      "ECOD": 14.52021217535126
-    }
+  "model_thresholds": {
+    "KNN": 1.3932747488081074,
+    "LOF": 62031796.457173064,
+    "Isolation Forest": -1.5043305143236374e-16,
+    "ECOD": 14.447791117060534
   }
 }
