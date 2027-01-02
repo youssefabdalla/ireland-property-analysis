@@ -1,16 +1,21 @@
-import re
 from collections.abc import Mapping
-from datetime import date, datetime
+from datetime import date
 from pathlib import Path
 from typing import Literal, TypedDict
 
 import numpy as np
 import pandas as pd
-from dateutil import parser as date_parser
-from sklearn.preprocessing import StandardScaler
+from pydantic import ValidationError
 
-from ireland_property_analysis.anomaly.models import ModelArtifacts, load_model_artifacts
-from ireland_property_analysis.utils import adjust_price_for_vat, find_project_root, parse_area_sqm, parse_currency
+from ireland_property_analysis.anomaly.baseline import predict_expected_log_price
+from ireland_property_analysis.anomaly.models import (
+    DETECTOR_FEATURE_NAMES,
+    FEATURE_COLUMNS,
+    ModelArtifacts,
+    load_model_artifacts,
+)
+from ireland_property_analysis.anomaly.schemas import PropertyRecordInput, describe_validation_error
+from ireland_property_analysis.utils import find_project_root, parse_optional_yes_no
 
 SOURCE_FEATURE_NAMES = ("date_of_sale", "county", "price_per_sq_m", "is_full_market_price")
 ENGINEERED_FEATURE_NAMES = ("sale_year", "month_sin", "month_cos", "log_price_per_sq_m")
@@ -60,135 +65,104 @@ def engineer_source_features(records: pd.DataFrame) -> pd.DataFrame:
         np.log(prices),
         np.nan,
     )
-    valid_records["is_full_market_price"] = pd.to_numeric(
-        valid_records["is_full_market_price"].replace(
-            {"Yes": True, "No": False, "yes": True, "no": False, "True": True, "False": False}
-        ),
-        errors="coerce",
-    )
-    return valid_records.dropna(subset=ENGINEERED_FEATURE_NAMES)
-
-
-def scale_numeric_features(
-    records: pd.DataFrame,
-    sale_year_scaler: StandardScaler,
-    log_price_per_sq_m_scaler: StandardScaler,
-) -> pd.DataFrame:
-    """Scale continuous features and add the full-market-price indicator."""
-    model_features = pd.DataFrame(index=records.index)
-    model_features["sale_year"] = sale_year_scaler.transform(records[["sale_year"]]).ravel()
-    model_features["is_full_market_price"] = records["is_full_market_price"].astype(int)
-    model_features["month_sin"] = records["month_sin"]
-    model_features["month_cos"] = records["month_cos"]
-    model_features["log_price_per_sq_m"] = log_price_per_sq_m_scaler.transform(records[["log_price_per_sq_m"]]).ravel()
-    return model_features
-
-
-def _normalize_record(record: Mapping[str, object]) -> dict[str, object]:
-    """Map cleaned or raw field names to the model source names."""
-    normalized = dict(record)
-    normalized.setdefault("date_of_sale", normalized.get("Date of Sale (dd/mm/yyyy)"))
-    normalized.setdefault("county", normalized.get("County"))
-    normalized.setdefault("price_per_sq_m", normalized.get("Price Per Sq M"))
-
-    if normalized["price_per_sq_m"] is None:
-        raw_price = normalized.get("Price (€)", normalized.get("Price"))
-        size_description = normalized.get("Property Size Description")
-        if raw_price is not None and size_description:
-            try:
-                price = parse_currency(str(raw_price))
-                vat_exclusive = str(normalized.get("VAT Exclusive", "No")).lower() == "yes"
-                price = adjust_price_for_vat(price, vat_exclusive)
-                normalized["price_per_sq_m"] = float(price / parse_area_sqm(str(size_description)))
-            except (ArithmeticError, ValueError, TypeError):
-                normalized["price_per_sq_m"] = None
-
-    if "is_full_market_price" not in normalized:
-        not_full_market = normalized.get("Not Full Market Price")
-        if isinstance(not_full_market, str):
-            normalized["is_full_market_price"] = not_full_market.strip().lower() in ("no", "0", "false")
-        else:
-            normalized["is_full_market_price"] = True
-    return normalized
+    valid_records["is_full_market_price"] = valid_records["is_full_market_price"].map(parse_optional_yes_no)
+    return valid_records.dropna(subset=[*ENGINEERED_FEATURE_NAMES, "is_full_market_price"])
 
 
 def build_features(
     records: pd.DataFrame | Mapping[str, object],
     artifacts: ModelArtifacts,
 ) -> pd.DataFrame:
-    """Build model features for one or many property records."""
+    """Build the compact price-centered detector matrix for one or many records.
+
+    Raw PPR column names are not mapped here; use
+    :class:`~ireland_property_analysis.anomaly.schemas.PropertyRecordInput` or
+    :func:`get_record_features` for those.
+    """
     if isinstance(records, Mapping):
         record_frame = pd.DataFrame([dict(records)])
     else:
         record_frame = records.copy()
-    normalized_records = record_frame.apply(
-        lambda row: pd.Series(_normalize_record(row.to_dict())),
-        axis=1,
-    )
-    valid_records = engineer_source_features(normalized_records)
+    valid_records = engineer_source_features(record_frame)
     if valid_records.empty:
-        return pd.DataFrame(
-            columns=[
-                "sale_year",
-                "is_full_market_price",
-                "month_sin",
-                "month_cos",
-                "log_price_per_sq_m",
-                *artifacts["county_feature_names"],
-            ]
-        )
+        return pd.DataFrame(columns=list(FEATURE_COLUMNS))
 
     county_dummies = pd.get_dummies(valid_records["county"], prefix="county").astype(int)
     unknown_counties = county_dummies.columns.difference(artifacts["county_feature_names"])
     if not unknown_counties.empty:
         raise ValueError(f"County values not present during model training: {unknown_counties.tolist()}")
 
-    model_features = scale_numeric_features(
-        valid_records,
-        artifacts["sale_year_scaler"],
-        artifacts["log_price_per_sq_m_scaler"],
+    # Unseen or future years are clamped to the training snapshot range before
+    # the baseline is queried; the original date stays in the cited fields.
+    train_year_min = int(artifacts["train_year_min"])
+    train_year_max = int(artifacts["train_year_max"])
+    sale_year = valid_records["sale_year"].astype(float)
+    reference_year = sale_year.clip(lower=train_year_min, upper=train_year_max).astype(int)
+    year_clamped = (sale_year < train_year_min) | (sale_year > train_year_max)
+
+    baseline_records = valid_records.assign(sale_year=reference_year)
+    expected_log_price = predict_expected_log_price(baseline_records, artifacts["context_baseline"])
+    log_price = valid_records["log_price_per_sq_m"].to_numpy(dtype=float)
+    price_residual = log_price - expected_log_price
+    county_scale = valid_records["county"].map(artifacts["county_residual_scale"]).to_numpy(dtype=float)
+
+    features = pd.DataFrame(
+        {
+            "expected_log_price_per_sq_m": expected_log_price,
+            "price_residual": price_residual,
+            "contextual_robust_z": price_residual / county_scale,
+            "global_log_price_z": artifacts["global_log_price_scaler"]
+            .transform(valid_records[["log_price_per_sq_m"]])
+            .ravel(),
+            "log_price_per_sq_m": log_price,
+            "year_clamped": year_clamped.to_numpy(),
+            "reference_year_used": reference_year.to_numpy(),
+        },
+        index=valid_records.index,
     )
-    county_dummies = county_dummies.reindex(columns=artifacts["county_feature_names"], fill_value=0)
-    return pd.concat([model_features, county_dummies], axis=1)
+    return features[list(FEATURE_COLUMNS)]
 
 
-def _parse_date(value: object) -> pd.Timestamp:
-    if value is None or (isinstance(value, str) and not value.strip()):
-        raise ValueError("missing date")
-    if isinstance(value, (float, np.floating)) and np.isnan(value):
-        raise ValueError("missing date")
-    if isinstance(value, (pd.Timestamp, datetime, date)):
-        return pd.Timestamp(value)
-    if isinstance(value, str):
-        stripped = value.strip()
-        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", stripped):
-            return pd.Timestamp(stripped)
-        return pd.Timestamp(date_parser.parse(stripped, dayfirst=True).date())
-    raise ValueError("invalid date")
+def detector_matrix(features: pd.DataFrame) -> pd.DataFrame:
+    """Select the three price-centered columns the detectors are fitted on."""
+    return features[list(DETECTOR_FEATURE_NAMES)]
 
 
 def get_record_features(
-    record: Mapping[str, object],
+    record: Mapping[str, object] | PropertyRecordInput,
     artifacts: ModelArtifacts | None = None,
 ) -> RecordFeatureResult:
-    """Build features for one record, returning an unscorable result for bad input."""
-    normalized = _normalize_record(record)
-    for field in ("date_of_sale", "county", "price_per_sq_m"):
-        value = normalized.get(field)
-        if value is None or (isinstance(value, str) and not value.strip()):
-            return _unscorable("missing_field", f"missing_field: {field}")
+    """Build features for one record, returning an unscorable result for bad input.
 
+    ``record`` may use cleaned or raw PPR field naming; it is validated through
+    :class:`PropertyRecordInput`, which is the single place raw columns, yes/no
+    spellings, and the derived price-per-square-metre are handled. An already
+    validated model is used as-is.
+    """
     try:
-        normalized["date_of_sale"] = _parse_date(normalized["date_of_sale"])
-    except (ValueError, TypeError, OverflowError):
+        record_input = PropertyRecordInput.from_record(record)
+    except (ValidationError, TypeError) as error:
+        reason = describe_validation_error(error) if isinstance(error, ValidationError) else str(error)
+        return _unscorable("invalid_input", f"invalid_input: {reason}")
+
+    # A validated record omits a field that is missing, blank, or unusable, so
+    # these checks only need to look for absence.
+    normalized = record_input.as_feature_record()
+    if normalized.get("date_of_sale") is None:
+        return _unscorable("missing_field", "missing_field: date_of_sale")
+    if normalized.get("county") is None:
+        return _unscorable("missing_field", "missing_field: county")
+    # Read the price through the model so it stays a ``float`` rather than the
+    # ``object`` value of the feature dict.
+    price = record_input.effective_price_per_sq_m
+    if price is None:
+        return _unscorable("missing_field", "missing_field: price_per_sq_m")
+
+    # The model parses any readable date, so a leftover non-date is one it rejected.
+    if not isinstance(record_input.date_of_sale, date):
         return _unscorable("invalid_date", "invalid_field: date_of_sale")
 
-    try:
-        price = float(str(normalized["price_per_sq_m"]))
-        if not np.isfinite(price) or price <= 0:
-            raise ValueError
-        normalized["price_per_sq_m"] = price
-    except (ValueError, TypeError, OverflowError):
+    if not np.isfinite(price) or price <= 0:
         return _unscorable("invalid_price", "invalid_field: price_per_sq_m")
 
     artifacts = _get_artifacts(artifacts)

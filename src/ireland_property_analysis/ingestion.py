@@ -2,8 +2,6 @@ import csv
 from collections.abc import Iterator
 from pathlib import Path
 
-from dateutil import parser as date_parser
-
 from ireland_property_analysis.exceptions import PropertyRawDataValidationError
 from ireland_property_analysis.schema import (
     CleanedPropertyListing,
@@ -14,9 +12,11 @@ from ireland_property_analysis.schema import (
 
 from .utils import (
     adjust_price_for_vat,
+    derive_price_per_sq_m,
     detect_file_encoding,
-    parse_area_sqm,
     parse_currency,
+    parse_sale_date,
+    parse_yes_no,
 )
 
 
@@ -48,16 +48,14 @@ def parse_raw_property_listing(
     """Convert a CSV row into a validated raw property listing."""
     try:
         id = _optional_csv_value(raw_record, "id")
-        date_of_sale = date_parser.parse(
-            _required_csv_value(raw_record, "Date of Sale (dd/mm/yyyy)"), dayfirst=True
-        ).date()
+        date_of_sale = parse_sale_date(_required_csv_value(raw_record, "Date of Sale (dd/mm/yyyy)")).date()
         county = _required_csv_value(raw_record, "County")
         price = _required_csv_value(raw_record, "Price (Ć)")
         description = _optional_csv_value(raw_record, "Description of Property")
         address = _optional_csv_value(raw_record, "Address")
-        is_vat_exclusive = _optional_csv_value(raw_record, "VAT Exclusive", "No") == "Yes"
+        is_vat_exclusive = parse_yes_no(raw_record.get("VAT Exclusive"), default=False)
         size_description = _optional_csv_value(raw_record, "Property Size Description")
-        is_full_market_price = _optional_csv_value(raw_record, "Not Full Market Price", "No") == "No"
+        is_full_market_price = not parse_yes_no(raw_record.get("Not Full Market Price"), default=False)
 
         return RawPropertyListing(
             date_of_sale=date_of_sale,
@@ -81,10 +79,8 @@ def clean_listing_with_outcome(
 ) -> ListingProcessingOutcome:
     """Clean a listing and return either the cleaned listing or its validation error."""
     try:
-        price = parse_currency(raw_listing.price)
-        price = adjust_price_for_vat(price, raw_listing.is_vat_exclusive)
-        area_sqm = parse_area_sqm(raw_listing.size_description)
-        price_per_sq_m = price / area_sqm
+        price = adjust_price_for_vat(parse_currency(raw_listing.price), raw_listing.is_vat_exclusive)
+        price_per_sq_m = derive_price_per_sq_m(price, raw_listing.size_description)
         return ListingProcessingOutcome(
             row_number=raw_listing.id,
             outcome=CleanedPropertyListing(

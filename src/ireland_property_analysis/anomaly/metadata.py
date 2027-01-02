@@ -25,8 +25,12 @@ def write_model_metadata(
     cleaned_sha256: str,
     cleaned_rows: int,
     model_thresholds: dict[str, float],
+    *,
+    train_year_min: int | None = None,
+    train_year_max: int | None = None,
+    feature_schema_version: str | None = None,
 ) -> None:
-    metadata = {
+    metadata: dict[str, object] = {
         "source": {
             "raw_sha256": raw_sha256,
             "cleaned_sha256": cleaned_sha256,
@@ -34,6 +38,12 @@ def write_model_metadata(
         },
         "model_thresholds": model_thresholds,
     }
+    if train_year_min is not None:
+        metadata["train_year_min"] = train_year_min
+    if train_year_max is not None:
+        metadata["train_year_max"] = train_year_max
+    if feature_schema_version is not None:
+        metadata["feature_schema_version"] = feature_schema_version
     output_path = Path(metadata_file)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")

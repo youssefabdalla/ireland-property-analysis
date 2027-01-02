@@ -9,6 +9,7 @@ from typing import Final, Literal, TypedDict
 import numpy as np
 import pandas as pd
 
+from ireland_property_analysis.anomaly.models import DETECTOR_ESTIMATOR_KEYS
 from ireland_property_analysis.utils import find_project_root
 
 DEFAULT_RULES_FILE = find_project_root() / "docs" / "ai" / "anomaly_rules.md"
@@ -17,12 +18,7 @@ EXPLANATION_STATUS_OK: Final = "ok"
 EXPLANATION_STATUS_INSUFFICIENT_EVIDENCE: Final = "insufficient_evidence"
 RULE_ID_PATTERN = re.compile(r"^###\s+(ANOMALY-[A-Z0-9-]+):", re.MULTILINE)
 EVIDENCE_FIELDS = ("date_of_sale", "county", "price_per_sq_m", "is_full_market_price")
-DETECTOR_FLAG_COLUMNS = {
-    "KNN": "KNN_flag",
-    "LOF": "LOF_flag",
-    "Isolation Forest": "Isolation Forest_flag",
-    "ECOD": "ECOD_flag",
-}
+DETECTOR_FLAG_COLUMNS = {name: f"{name}_flag" for name in DETECTOR_ESTIMATOR_KEYS}
 
 
 class ExplanationEvidence(TypedDict):
@@ -45,6 +41,11 @@ class InsufficientEvidence(TypedDict):
 
 
 ExplanationResult = SuccessfulExplanation | InsufficientEvidence
+
+
+def load_available_rule_ids(rules_file: str | Path = DEFAULT_RULES_FILE) -> set[str]:
+    """Return the rule IDs documented in a rules file."""
+    return set(RULE_ID_PATTERN.findall(Path(rules_file).read_text(encoding="utf-8")))
 
 
 def flatten_explanation(
@@ -71,7 +72,7 @@ def flatten_explanation(
     }
 
 
-def _json_value(value: object) -> object:
+def json_value(value: object) -> object:
     if value is None or value is pd.NA or value is pd.NaT:
         return None
     if isinstance(value, (pd.Timestamp, datetime, date)):
@@ -81,7 +82,7 @@ def _json_value(value: object) -> object:
     if isinstance(value, (float, np.floating)) and np.isnan(value):
         return None
     if isinstance(value, np.generic):
-        return _json_value(value.item())
+        return json_value(value.item())
     return value
 
 
@@ -101,7 +102,7 @@ def validate_and_render_explanation(
         return {"status": EXPLANATION_STATUS_INSUFFICIENT_EVIDENCE, "reason": "detector_record_mismatch"}
     if record is None or str(record.get("id")) != record_id:
         return {"status": EXPLANATION_STATUS_INSUFFICIENT_EVIDENCE, "reason": "record_not_found_or_ambiguous"}
-    if any(field not in record or _json_value(record[field]) is None for field in EVIDENCE_FIELDS):
+    if any(field not in record or json_value(record[field]) is None for field in EVIDENCE_FIELDS):
         return {"status": EXPLANATION_STATUS_INSUFFICIENT_EVIDENCE, "reason": "cited_field_missing"}
     if RULE_ID not in available_rule_ids:
         return {"status": EXPLANATION_STATUS_INSUFFICIENT_EVIDENCE, "reason": "unknown_rule_id"}
@@ -124,7 +125,7 @@ def validate_and_render_explanation(
     if vote_count == 0:
         return {"status": EXPLANATION_STATUS_INSUFFICIENT_EVIDENCE, "reason": "no_detector_flag"}
 
-    fields = {field: _json_value(record[field]) for field in EVIDENCE_FIELDS}
+    fields = {field: json_value(record[field]) for field in EVIDENCE_FIELDS}
     flagged_detectors = [name for name, flagged in detector_flags.items() if flagged]
     explanation = (
         f"Record {record_id} was flagged by {vote_count} of 4 anomaly detectors "
@@ -159,7 +160,7 @@ def render_scored_explanations(
     if "id" in source_records:
         for row in source_records.to_dict(orient="records"):
             source_record: dict[str, object] = {str(key): value for key, value in row.items()}
-            record_id = _json_value(source_record["id"])
+            record_id = json_value(source_record["id"])
             if record_id is None:
                 continue
             key = str(record_id)
@@ -168,11 +169,11 @@ def render_scored_explanations(
             else:
                 records_by_id[key] = source_record
 
-    available_rule_ids = set(RULE_ID_PATTERN.findall(Path(rules_file).read_text(encoding="utf-8")))
+    available_rule_ids = load_available_rule_ids(rules_file)
     explanations: list[ExplanationResult | None] = []
     for row in scored_records.to_dict(orient="records"):
         detector_result: dict[str, object] = {str(key): value for key, value in row.items()}
-        record_id = _json_value(detector_result.get("id"))
+        record_id = json_value(detector_result.get("id"))
         if record_id is not None:
             record_id = str(record_id)
 

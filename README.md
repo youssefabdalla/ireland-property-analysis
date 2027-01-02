@@ -18,20 +18,25 @@ in [`docs/ai/anomaly_rules.md`](docs/ai/anomaly_rules.md).
 
 ## Anomaly analysis
 
-The feature pipeline engineers:
+A separate ridge baseline predicts the expected log price per square metre from
+county, sale year, cyclic month terms, and the full-market-price flag. Sale
+years outside the training snapshot range are clamped to the nearest training
+year, and the result records `year_clamped` and `reference_year_used`.
 
-- Sale year, standardized to put it on a comparable scale with other numeric
-  inputs.
-- Sale month as sine/cosine values, so months near the end and start of the
-  year remain close in the model representation.
-- The natural log of price per square metre, then standardizes it to reduce
-  skew and scale differences.
-- County indicator columns and the full-market-price flag.
+PyOD fits four detectors—KNN, LOF, Isolation Forest, and ECOD—on three
+price-centered features: the price residual, a county-scaled robust z-score,
+and a standardized log price. County dummies and raw years are not passed to
+the detectors, so a rare county or unseen year cannot flag a record on its own.
+LOF is fitted on deduplicated feature rows so repeated rows cannot blow up its
+threshold.
 
-PyOD fits four detectors—KNN, LOF, Isolation Forest, and ECOD—to identify
-unusual records. The output includes detector scores and flags, a combined
-flag count, the cleaned-snapshot SHA-256, and a checked template explanation.
-Detector scores are not probabilities or validated risk measures.
+The output includes detector scores, thresholds, flags, a combined flag count,
+the cleaned-snapshot SHA-256, a checked template explanation, and a
+property-friendly reference context: the typical reference price per square
+metre, the unflagged price range, direction and percentage difference, and
+comparable PPR cohort stats. These are model reference values relative to the
+cleaned PPR snapshot, not a property valuation. Detector scores are not
+probabilities or validated risk measures.
 
 ## Command-line tools
 
@@ -41,6 +46,7 @@ Detector scores are not probabilities or validated risk measures.
 | `clean-properties` | Create the cleaned property dataset. |
 | `train-anomaly-models` | Retrain the detectors and preprocessing objects and save model artifacts. |
 | `detect-anomaly` | Score cleaned records and write Parquet with flags and checked explanations. |
+| `check-property` | Score one property record from a JSON file and print the result. |
 | `run-property-pipeline` | Download, clean, check model freshness, optionally retrain, and detect anomalies end to end. |
 
 Run the pipeline from the repository root:
@@ -60,6 +66,18 @@ The generated `models/model_metadata.json` stores the latest source hashes,
 row count, and fitted `model_thresholds`. Use
 `--help` with a command to see all options. Model artifact details are in
 [`models/MODELS.md`](models/MODELS.md).
+
+To check one record, pass a JSON object with cleaned or raw PPR field names:
+
+```bash
+poetry run check-property --input-json examples/record.json
+poetry run check-property --input-json examples/record.json --json
+```
+
+The command exits `0` for any completed scoring (flagged or not), `1` when the
+record is `unscorable` or `insufficient_evidence`, and `2` for usage or file
+errors. Use `--models-file`, `--metadata-file`, and `--cleaned-file` to point
+at a different snapshot or model artifact.
 
 ## Environment and tests
 

@@ -19,8 +19,9 @@ accuracy or risk.
 ## Use case and reference snapshot
 
 The anomaly pipeline identifies cleaned properties with unusual
-`price_per_sq_m` values for human review. It also includes sale timing,
-county, and full-market-price status in the model inputs.
+`price_per_sq_m` values for human review. County, sale timing, and
+full-market-price status enter through a separate context baseline, not as raw
+detector inputs.
 
 The repository's cleaned PPR snapshot is documented in
 [`docs/ai/sources.md`](sources.md):
@@ -50,19 +51,42 @@ The core source fields are:
 For a record to enter the model matrix, the shared feature-preparation code
 first removes rows with a missing value in any of those four fields.
 
-It then derives and combines the following features:
+### Context baseline
+
+A plain ridge regression (`alpha=1.0`) is fitted on every usable training row
+to predict `expected_log_price_per_sq_m`. Its inputs are one-hot county
+indicators, a centred sale year, cyclic month terms, and the full-market-price
+flag. It is stored in the model artifact as `context_baseline` and is separate
+from the anomaly detectors.
+
+Per-county robust residual scales (MAD, with a floor and a global fallback for
+small counties) are also stored, along with `train_year_min`, `train_year_max`,
+`global_log_price_scaler`, county names, precomputed comparable cohort stats,
+and `feature_schema_version`.
+
+### Unseen and future years
+
+When a record's sale year falls outside `[train_year_min, train_year_max]`, the
+year is clamped to the nearest training year before the baseline is queried.
+The original `date_of_sale` is preserved in all cited evidence fields. The
+result records `year_clamped` and `reference_year_used` so the CLI and any
+explanation can say explicitly that the input year was outside the training
+snapshot range.
+
+### Detector feature matrix
+
+All four detectors are fitted on the same three price-centered numeric
+features:
 
 | Feature | Transformation |
 |---|---|
-| Sale year | `date_of_sale` converted to datetime, extracting year, then `sklearn.preprocessing.StandardScaler` fitted on that year column |
-| Sale month | Cyclic sine/cosine encoding: `sin(2*pi*month/12)` and `cos(2*pi*month/12)` |
-| Price per square metre | Numeric conversion, natural log, then `StandardScaler` fitted on the log column |
-| County | One-hot/dummy encoding of `county`, prefixed with `county`, represented as integers |
-| Full market price | Converted with `astype(int)` |
+| `price_residual` | `log_price_per_sq_m - expected_log_price_per_sq_m` |
+| `contextual_robust_z` | `price_residual / county_residual_scale` |
+| `global_log_price_z` | `StandardScaler` fitted on `log_price_per_sq_m` |
 
-The training matrix contains the listed features and county dummy columns.
-The exact county columns from training are saved in the model artifact and
-reused during inference.
+County dummies, raw `sale_year`, and the full-market-price flag are **not**
+passed to the detectors. They only enter through the baseline, so a rare county
+or an unseen year cannot flag a record on its own.
 
 The shared feature-preparation code also drops rows with missing `sale_year`,
 `month_sin`, `month_cos`, or `log_price_per_sq_m`. It preserves source row
@@ -92,9 +116,16 @@ The training module uses these detector classes and settings:
 | Detector | Class | Settings |
 |---|---|---|
 | KNN | `pyod.models.knn.KNN` | `n_neighbors=20`, `contamination=0.01` |
-| LOF | `pyod.models.lof.LOF` | `n_neighbors=20`, `contamination=0.01` |
+| LOF | `pyod.models.lof.LOF` | `n_neighbors=100` (capped for tiny snapshots), `contamination=0.01` |
 | Isolation Forest | `pyod.models.iforest.IForest` | `n_estimators=200`, `contamination=0.01`, `random_state=42` |
 | ECOD | `pyod.models.ecod.ECOD` | `contamination=0.01` |
+
+LOF is fitted on deduplicated feature rows (`model_features.drop_duplicates()`).
+Repeated feature rows collapse k-distances to zero and previously blew the
+fitted threshold up to about `6.2e7`, which made LOF ignore extreme prices.
+The baseline, cohort stats, KNN, Isolation Forest, and ECOD still use the full
+row multiplicity. Training raises if the fitted LOF threshold is non-finite or
+above `1e3`.
 
 For every detector, the training module calls `fit(X)` and saves the fitted
 estimator. During inference, the scoring module:
@@ -110,8 +141,9 @@ Accordingly:
 - ECOD flag = a record whose PyOD ECOD label is `True`.
 
 The configured contamination is `0.01` (1%) for each detector. The fitted
-`threshold_` is stored inside each estimator in `models/models.joblib`, but
-the scoring JSON does not currently include those thresholds.
+`threshold_` is stored inside each estimator in `models/models.joblib` and is
+also returned in the `thresholds` field of a scored single-record result and in
+the `check-property` Detectors table.
 
 ## Stable rule IDs
 
@@ -127,6 +159,33 @@ snapshot.
 This is a project interpretation policy for the anomaly detectors, not an
 official property-market rule. Its source is the detector configuration and
 limitations documented in this file.
+
+### Reference price context and naming rules
+
+A scored record also carries a `reference_context` block computed in Python
+from the baseline and detectors, never by an LLM:
+
+- `typical_reference_price_per_sq_m` — `exp(expected_log_price_per_sq_m)`.
+- `unflagged_price_range_per_sq_m` — the `[low, high]` price range where
+  `models_flagging == 0`, found by a bounded 1D bisection in log-price space
+  holding county, clamped year, month, and full-market-price flag fixed. It is
+  `None` when even the baseline midpoint is flagged.
+- `direction` — `below_typical`, `above_typical`, or `within_typical`.
+- `percent_diff_from_typical` and `multiple_of_typical`.
+- `reference_year_used`, `year_clamped`, and `training_year_range`.
+- Comparable PPR cohort stats: `cohort_label`, `cohort_sample_size`,
+  `cohort_median_price_per_sq_m`, `cohort_p10_price_per_sq_m`,
+  `cohort_p90_price_per_sq_m`, and `cohort_price_percentile`.
+
+A `review_summary` block carries `checks_flagged`, `checks_total`,
+`agreement_band` (`none`, `weak`, `moderate`, `strong`), `year_clamped`,
+`reference_year_used`, `training_year_range`, `not_full_market_price`,
+`price_derivation_caveats`, and `missing_property_factors`.
+
+Naming rules: never name fields or text `fair_price`, `fair_market_value`, or
+`valuation`. Always frame `typical_reference_price_per_sq_m` and
+`unflagged_price_range_per_sq_m` as model reference values relative to the
+cleaned PPR snapshot, not a property valuation.
 
 ## Missing and unusable inputs
 
@@ -190,6 +249,10 @@ The future output/report should retain, at minimum:
    band.
 6. Library/model versions, detector settings, random seed, feature-schema
    version, and training/package commit.
+7. The reference context: `typical_reference_price_per_sq_m`,
+   `unflagged_price_range_per_sq_m`, `direction`, `percent_diff_from_typical`,
+   `multiple_of_typical`, `reference_year_used`, `year_clamped`,
+   `training_year_range`, and comparable cohort stats.
 7. Excluded/unscored status and the reason a record did not enter `X`.
 8. Manual-review outcome and label, if reviewed.
 
@@ -247,6 +310,19 @@ review queue, not an accuracy result.
 - County one-hot columns, StandardScaler fitting, and the contamination
   threshold are snapshot-specific. Re-running on refreshed data can change
   every flag.
+- The context baseline is a linear ridge model on county, year, month, and
+  full-market-price flag. It does not know property type, floor area, BER,
+  condition, or street-level location, so `typical_reference_price_per_sq_m`
+  is a coarse reference, not a valuation.
+- `parse_area_sqm` takes the first number in the PPR size bracket (for example
+  `38` from `greater than or equal to 38 sq metres and less than 125 sq
+  metres`). That lower bound can be far below the true floor area, so
+  `price_per_sq_m` can be materially higher than real-world €/m². This affects
+  every feature and every detector.
+- The training snapshot has very few rows after 2018 (108 in 2019, 19 in 2020,
+  9 in 2021, 1 in 2022, 1 in 2024). The baseline's year trend is therefore
+  driven mostly by 2010–2018, and future-year clamping to `train_year_max`
+  inherits that limitation.
 - The CLI can generate record-level JSON, but no generated scoring output,
   numeric threshold table, or reviewed-label dataset is tracked in the
   repository.

@@ -13,7 +13,6 @@ class RawPropertyListing:
     county: str
     price: str
     description: str
-    eircode: str = ""
     id: str = ""
     address: str = ""
     is_vat_exclusive: bool = False

@@ -16,7 +16,7 @@ class _FakeDetector:
         self.offset = offset
 
     def decision_function(self, features: pd.DataFrame) -> np.ndarray:
-        return features["value"].to_numpy() + self.offset
+        return features["price_residual"].to_numpy() + self.offset
 
     def predict(self, features: pd.DataFrame) -> np.ndarray:
         return (self.decision_function(features) > 1).astype(int)
@@ -35,7 +35,15 @@ def _fake_artifacts() -> ModelArtifacts:
 
 
 def test_score_features_returns_notebook_columns_and_preserves_indexes():
-    features = pd.DataFrame({"value": [0, 1]}, index=[4, 9])
+    features = pd.DataFrame(
+        {
+            "price_residual": [0.0, 1.0],
+            "contextual_robust_z": [0.0, 1.0],
+            "global_log_price_z": [0.0, 1.0],
+            "value": [0, 1],
+        },
+        index=[4, 9],
+    )
 
     result = score_features(features, _fake_artifacts())
 
@@ -69,7 +77,15 @@ def test_detect_anomaly_writes_scored_records(tmp_path, monkeypatch):
             "is_full_market_price": [True, True, False],
         }
     ).to_parquet(input_file, index=False)
-    features = pd.DataFrame({"value": [0, -3]}, index=[1, 2])
+    features = pd.DataFrame(
+        {
+            "price_residual": [0.0, -3.0],
+            "contextual_robust_z": [0.0, -3.0],
+            "global_log_price_z": [0.0, -3.0],
+            "value": [0, -3],
+        },
+        index=[1, 2],
+    )
     artifacts = _fake_artifacts()
     metadata_file = tmp_path / "model_metadata.json"
     write_model_metadata(
