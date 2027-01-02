@@ -16,6 +16,7 @@ from .utils import (
     detect_file_encoding,
     parse_currency,
     parse_sale_date,
+    parse_yes_no,
 )
 
 
@@ -52,9 +53,9 @@ def parse_raw_property_listing(
         price = _required_csv_value(raw_record, "Price (Ć)")
         description = _optional_csv_value(raw_record, "Description of Property")
         address = _optional_csv_value(raw_record, "Address")
-        is_vat_exclusive = _optional_csv_value(raw_record, "VAT Exclusive", "No") == "Yes"
+        is_vat_exclusive = parse_yes_no(raw_record.get("VAT Exclusive"), default=False)
         size_description = _optional_csv_value(raw_record, "Property Size Description")
-        is_full_market_price = _optional_csv_value(raw_record, "Not Full Market Price", "No") == "No"
+        is_full_market_price = not parse_yes_no(raw_record.get("Not Full Market Price"), default=False)
 
         return RawPropertyListing(
             date_of_sale=date_of_sale,

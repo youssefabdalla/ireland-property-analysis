@@ -10,7 +10,7 @@ from sklearn.preprocessing import StandardScaler
 
 from ireland_property_analysis.anomaly.models import ModelArtifacts, load_model_artifacts
 from ireland_property_analysis.anomaly.schemas import PropertyRecordInput, describe_validation_error
-from ireland_property_analysis.utils import find_project_root
+from ireland_property_analysis.utils import find_project_root, parse_optional_yes_no
 
 SOURCE_FEATURE_NAMES = ("date_of_sale", "county", "price_per_sq_m", "is_full_market_price")
 ENGINEERED_FEATURE_NAMES = ("sale_year", "month_sin", "month_cos", "log_price_per_sq_m")
@@ -60,13 +60,8 @@ def engineer_source_features(records: pd.DataFrame) -> pd.DataFrame:
         np.log(prices),
         np.nan,
     )
-    valid_records["is_full_market_price"] = pd.to_numeric(
-        valid_records["is_full_market_price"].replace(
-            {"Yes": True, "No": False, "yes": True, "no": False, "True": True, "False": False}
-        ),
-        errors="coerce",
-    )
-    return valid_records.dropna(subset=ENGINEERED_FEATURE_NAMES)
+    valid_records["is_full_market_price"] = valid_records["is_full_market_price"].map(parse_optional_yes_no)
+    return valid_records.dropna(subset=[*ENGINEERED_FEATURE_NAMES, "is_full_market_price"])
 
 
 def scale_numeric_features(

@@ -46,6 +46,30 @@ def adjust_price_for_vat(price: Decimal, vat_exclusive: bool) -> Decimal:
     return price
 
 
+def parse_yes_no(value: object, *, default: bool) -> bool:
+    """Parse a case-insensitive boolean value, using ``default`` when missing."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return default
+    if isinstance(value, bool | np.bool_):
+        return bool(value)
+    normalized = str(value).strip().casefold()
+    if normalized in {"yes", "true", "1", "1.0"}:
+        return True
+    if normalized in {"no", "false", "0", "0.0"}:
+        return False
+    raise ValueError(f"Unrecognised boolean value: {value!r}")
+
+
+def parse_optional_yes_no(value: object) -> bool | None:
+    """Return ``None`` for missing or unrecognised boolean values."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    try:
+        return parse_yes_no(value, default=False)
+    except ValueError:
+        return None
+
+
 def parse_area_sqm(raw_area: str) -> Decimal:
     """Read the first area value from a size description."""
     if not raw_area:

@@ -128,7 +128,7 @@ def test_property_record_input_maps_missing_markers_to_none():
         "price_per_sq_m": None,
         "price": None,
         "size_description": None,
-        "vat_exclusive": None,
+        "vat_exclusive": False,
         "is_full_market_price": None,
     }
 

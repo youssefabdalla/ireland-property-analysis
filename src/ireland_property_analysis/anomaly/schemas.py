@@ -12,7 +12,6 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    TypeAdapter,
     ValidationError,
     field_validator,
     model_validator,
@@ -24,14 +23,13 @@ from ireland_property_analysis.utils import (
     adjust_price_for_vat,
     derive_price_per_sq_m,
     parse_currency,
+    parse_optional_yes_no,
     parse_sale_date,
+    parse_yes_no,
 )
 
 MISSING_RECORD_ID = "input"
 """Placeholder id for a record supplied without one."""
-
-_BOOL_ADAPTER = TypeAdapter(bool)
-"""Coerces the raw CSV's yes/no spellings so the inverted flag can be read from either type."""
 
 
 class PropertyRecordInput(BaseModel):
@@ -58,8 +56,9 @@ class PropertyRecordInput(BaseModel):
     size_description: str | None = Field(
         default=None, validation_alias=AliasChoices("size_description", "Property Size Description")
     )
-    vat_exclusive: bool | None = Field(
-        default=None, validation_alias=AliasChoices("vat_exclusive", "is_vat_exclusive", "VAT Exclusive")
+    # Missing VAT information means the price is treated as VAT-inclusive.
+    vat_exclusive: bool = Field(
+        default=False, validation_alias=AliasChoices("vat_exclusive", "is_vat_exclusive", "VAT Exclusive")
     )
     is_full_market_price: bool | None = None
 
@@ -79,14 +78,22 @@ class PropertyRecordInput(BaseModel):
 
         record = dict(values)
         raw_flag = record.pop("Not Full Market Price", None)
-        if isinstance(raw_flag, str):
-            raw_flag = raw_flag.strip() or None
         if raw_flag is not None and record.get("is_full_market_price") is None:
-            try:
-                record["is_full_market_price"] = not _BOOL_ADAPTER.validate_python(raw_flag)
-            except ValidationError:
-                record["is_full_market_price"] = None
+            parsed_flag = parse_optional_yes_no(raw_flag)
+            record["is_full_market_price"] = None if parsed_flag is None else not parsed_flag
         return record
+
+    @field_validator("is_full_market_price", mode="before")
+    @classmethod
+    def _parse_full_market_price(cls, value: Any) -> Any:
+        """Use the same yes/no rules as CSV ingestion for the cleaned flag."""
+        return parse_optional_yes_no(value)
+
+    @field_validator("vat_exclusive", mode="before")
+    @classmethod
+    def _parse_vat_exclusive(cls, value: Any) -> Any:
+        """Use the same yes/no rules as CSV ingestion for the VAT flag."""
+        return parse_yes_no(value, default=False)
 
     @field_validator("date_of_sale", mode="before")
     @classmethod

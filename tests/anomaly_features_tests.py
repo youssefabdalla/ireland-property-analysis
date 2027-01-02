@@ -59,6 +59,22 @@ def test_get_features_transforms_columns_and_preserves_training_schema(tmp_path,
     )
 
 
+def test_engineer_source_features_drops_unrecognised_market_price_flags():
+    records = pd.DataFrame(
+        {
+            "date_of_sale": ["2020-01-01", "2020-01-02"],
+            "county": ["Dublin", "Dublin"],
+            "price_per_sq_m": [100, 200],
+            "is_full_market_price": ["maybe", "yes"],
+        }
+    )
+
+    result = features.engineer_source_features(records)
+
+    assert result.index.tolist() == [1]
+    assert result["is_full_market_price"].tolist() == [True]
+
+
 def test_get_features_rejects_counties_missing_from_training_schema(tmp_path, monkeypatch):
     _write_artifacts(tmp_path / "models")
     monkeypatch.setattr(features, "find_project_root", lambda: tmp_path)

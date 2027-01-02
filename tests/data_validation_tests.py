@@ -24,7 +24,6 @@ def valid_property_data():
         "date_of_sale": date(2010, 1, 4),
         "address": "49 ballynakelly green, newcastle",
         "county": "Dublin",
-        "eircode": "D04 AB12",
         "price": "Ć365,110.13",
         "is_vat_exclusive": True,
         "description": "New Dwelling house /Apartment",
