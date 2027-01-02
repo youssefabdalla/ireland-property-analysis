@@ -6,9 +6,14 @@ from typing import Literal, TypedDict
 import numpy as np
 import pandas as pd
 from pydantic import ValidationError
-from sklearn.preprocessing import StandardScaler
 
-from ireland_property_analysis.anomaly.models import ModelArtifacts, load_model_artifacts
+from ireland_property_analysis.anomaly.baseline import predict_expected_log_price
+from ireland_property_analysis.anomaly.models import (
+    DETECTOR_FEATURE_NAMES,
+    FEATURE_COLUMNS,
+    ModelArtifacts,
+    load_model_artifacts,
+)
 from ireland_property_analysis.anomaly.schemas import PropertyRecordInput, describe_validation_error
 from ireland_property_analysis.utils import find_project_root, parse_optional_yes_no
 
@@ -64,26 +69,11 @@ def engineer_source_features(records: pd.DataFrame) -> pd.DataFrame:
     return valid_records.dropna(subset=[*ENGINEERED_FEATURE_NAMES, "is_full_market_price"])
 
 
-def scale_numeric_features(
-    records: pd.DataFrame,
-    sale_year_scaler: StandardScaler,
-    log_price_per_sq_m_scaler: StandardScaler,
-) -> pd.DataFrame:
-    """Scale continuous features and add the full-market-price indicator."""
-    model_features = pd.DataFrame(index=records.index)
-    model_features["sale_year"] = sale_year_scaler.transform(records[["sale_year"]]).ravel()
-    model_features["is_full_market_price"] = records["is_full_market_price"].astype(int)
-    model_features["month_sin"] = records["month_sin"]
-    model_features["month_cos"] = records["month_cos"]
-    model_features["log_price_per_sq_m"] = log_price_per_sq_m_scaler.transform(records[["log_price_per_sq_m"]]).ravel()
-    return model_features
-
-
 def build_features(
     records: pd.DataFrame | Mapping[str, object],
     artifacts: ModelArtifacts,
 ) -> pd.DataFrame:
-    """Build model features for one or many records in cleaned field naming.
+    """Build the compact price-centered detector matrix for one or many records.
 
     Raw PPR column names are not mapped here; use
     :class:`~ireland_property_analysis.anomaly.schemas.PropertyRecordInput` or
@@ -95,29 +85,47 @@ def build_features(
         record_frame = records.copy()
     valid_records = engineer_source_features(record_frame)
     if valid_records.empty:
-        return pd.DataFrame(
-            columns=[
-                "sale_year",
-                "is_full_market_price",
-                "month_sin",
-                "month_cos",
-                "log_price_per_sq_m",
-                *artifacts["county_feature_names"],
-            ]
-        )
+        return pd.DataFrame(columns=list(FEATURE_COLUMNS))
 
     county_dummies = pd.get_dummies(valid_records["county"], prefix="county").astype(int)
     unknown_counties = county_dummies.columns.difference(artifacts["county_feature_names"])
     if not unknown_counties.empty:
         raise ValueError(f"County values not present during model training: {unknown_counties.tolist()}")
 
-    model_features = scale_numeric_features(
-        valid_records,
-        artifacts["sale_year_scaler"],
-        artifacts["log_price_per_sq_m_scaler"],
+    # Unseen or future years are clamped to the training snapshot range before
+    # the baseline is queried; the original date stays in the cited fields.
+    train_year_min = int(artifacts["train_year_min"])
+    train_year_max = int(artifacts["train_year_max"])
+    sale_year = valid_records["sale_year"].astype(float)
+    reference_year = sale_year.clip(lower=train_year_min, upper=train_year_max).astype(int)
+    year_clamped = (sale_year < train_year_min) | (sale_year > train_year_max)
+
+    baseline_records = valid_records.assign(sale_year=reference_year)
+    expected_log_price = predict_expected_log_price(baseline_records, artifacts["context_baseline"])
+    log_price = valid_records["log_price_per_sq_m"].to_numpy(dtype=float)
+    price_residual = log_price - expected_log_price
+    county_scale = valid_records["county"].map(artifacts["county_residual_scale"]).to_numpy(dtype=float)
+
+    features = pd.DataFrame(
+        {
+            "expected_log_price_per_sq_m": expected_log_price,
+            "price_residual": price_residual,
+            "contextual_robust_z": price_residual / county_scale,
+            "global_log_price_z": artifacts["global_log_price_scaler"]
+            .transform(valid_records[["log_price_per_sq_m"]])
+            .ravel(),
+            "log_price_per_sq_m": log_price,
+            "year_clamped": year_clamped.to_numpy(),
+            "reference_year_used": reference_year.to_numpy(),
+        },
+        index=valid_records.index,
     )
-    county_dummies = county_dummies.reindex(columns=artifacts["county_feature_names"], fill_value=0)
-    return pd.concat([model_features, county_dummies], axis=1)
+    return features[list(FEATURE_COLUMNS)]
+
+
+def detector_matrix(features: pd.DataFrame) -> pd.DataFrame:
+    """Select the three price-centered columns the detectors are fitted on."""
+    return features[list(DETECTOR_FEATURE_NAMES)]
 
 
 def get_record_features(

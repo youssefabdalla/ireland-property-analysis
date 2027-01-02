@@ -18,6 +18,7 @@ from pydantic import (
 )
 
 from ireland_property_analysis.anomaly.explanations import ExplanationResult
+from ireland_property_analysis.anomaly.reference import ReferenceContext, ReviewSummary
 from ireland_property_analysis.exceptions import PropertyRawDataValidationError
 from ireland_property_analysis.utils import (
     adjust_price_for_vat,
@@ -183,8 +184,11 @@ class ScoredRecordResult(TypedDict):
     snapshot_sha256: str
     fields: dict[str, object]
     scores: dict[str, float]
+    thresholds: dict[str, float]
     flags: dict[str, bool]
     models_flagging: int
+    reference_context: ReferenceContext
+    review_summary: ReviewSummary
     explanation: ExplanationResult | None
 
 

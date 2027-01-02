@@ -1,5 +1,6 @@
 from collections.abc import Mapping
 from pathlib import Path
+from typing import cast
 
 import numpy as np
 import pandas as pd
@@ -14,13 +15,22 @@ from ireland_property_analysis.anomaly.explanations import (
     load_available_rule_ids,
     validate_and_render_explanation,
 )
-from ireland_property_analysis.anomaly.features import default_cleaned_records_file, get_record_features
+from ireland_property_analysis.anomaly.features import (
+    default_cleaned_records_file,
+    detector_matrix,
+    get_record_features,
+)
 from ireland_property_analysis.anomaly.metadata import (
     DEFAULT_MODEL_METADATA_FILE,
     CleanedSnapshotMismatchError,
     verify_cleaned_snapshot,
 )
-from ireland_property_analysis.anomaly.models import ModelArtifacts, load_model_artifacts
+from ireland_property_analysis.anomaly.models import (
+    DETECTOR_ESTIMATOR_KEYS,
+    ModelArtifacts,
+    load_model_artifacts,
+)
+from ireland_property_analysis.anomaly.reference import build_reference_context
 from ireland_property_analysis.anomaly.schemas import (
     MISSING_RECORD_ID,
     PropertyRecordInput,
@@ -35,21 +45,15 @@ DETECTOR_NAMES = tuple(DETECTOR_FLAG_COLUMNS)
 
 def score_features(features: pd.DataFrame, models_artifacts: ModelArtifacts) -> pd.DataFrame:
     """Score feature rows with the saved detectors using their inference APIs."""
-    models = (
-        ("KNN", models_artifacts["KNN_estimator"]),
-        ("LOF", models_artifacts["LOF_estimator"]),
-        ("Isolation Forest", models_artifacts["Isolation_Forest_estimator"]),
-        ("ECOD", models_artifacts["ECOD_estimator"]),
-    )
+    matrix = detector_matrix(features)
     scored = pd.DataFrame(index=features.index)
     flag_columns = []
 
-    for name, model in models:
-        score_column = f"{name}_score"
-        flag_column = f"{name}_flag"
-        scored[score_column] = model.decision_function(features)
-        scored[flag_column] = np.asarray(model.predict(features), dtype=bool)
-        flag_columns.append(flag_column)
+    for name, key in DETECTOR_ESTIMATOR_KEYS.items():
+        model = models_artifacts[key]
+        scored[f"{name}_score"] = model.decision_function(matrix)
+        scored[f"{name}_flag"] = np.asarray(model.predict(matrix), dtype=bool)
+        flag_columns.append(f"{name}_flag")
 
     scored["models_flagging"] = scored[flag_columns].sum(axis=1)
     return scored
@@ -83,10 +87,10 @@ def score_record(
     models; otherwise ``models_file`` is loaded and an explicit ``artifacts``
     value wins.
 
-    Returns ``scored`` with detector scores, flags and an explanation,
-    ``unscorable`` with a reason when the record cannot produce features, or
-    ``insufficient_evidence`` when the reference snapshot, models, or rules are
-    unusable. Nothing raises for bad input.
+    Returns ``scored`` with detector scores, flags, reference context and an
+    explanation, ``unscorable`` with a reason when the record cannot produce
+    features, or ``insufficient_evidence`` when the reference snapshot, models,
+    or rules are unusable. Nothing raises for bad input.
 
     Flags and vote counts match batch scoring, but raw detector scores are only
     approximately comparable to the batch output: pyod's ECOD and LOF recompute
@@ -121,7 +125,8 @@ def score_record(
     if features["status"] == "unscorable":
         return unscorable_record(record_id, features["reason_code"], features["reason"])
 
-    scored = score_features(features["features"], artifacts)
+    feature_rows = features["features"]
+    scored = score_features(feature_rows, artifacts)
     row = scored.iloc[0]
     source_record["id"] = record_id
 
@@ -140,13 +145,30 @@ def score_record(
             available_rule_ids,
         )
 
+    feature_row = feature_rows.iloc[0].copy()
+    feature_row["models_flagging"] = int(row["models_flagging"])
+    # The feature build above returns ``unscorable`` when either field is
+    # missing, so both are present here.
+    county = str(source_record["county"])
+    price_per_sq_m = cast(float, record_input.effective_price_per_sq_m)
+    reference_context, review_summary = build_reference_context(
+        feature_row,
+        artifacts,
+        county=county,
+        price_per_sq_m=price_per_sq_m,
+        record_input=record_input,
+    )
+
     return {
         "status": "scored",
         "record_id": record_id,
         "snapshot_sha256": snapshot_sha256,
         "fields": {field: json_value(source_record[field]) for field in EVIDENCE_FIELDS if field in source_record},
         "scores": {name: float(row[f"{name}_score"]) for name in DETECTOR_NAMES},
+        "thresholds": {name: float(artifacts[key].threshold_) for name, key in DETECTOR_ESTIMATOR_KEYS.items()},
         "flags": {name: bool(row[f"{name}_flag"]) for name in DETECTOR_NAMES},
         "models_flagging": int(row["models_flagging"]),
+        "reference_context": reference_context,
+        "review_summary": review_summary,
         "explanation": explanation,
     }

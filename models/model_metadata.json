@@ -5,9 +5,12 @@
     "cleaned_rows": 52848
   },
   "model_thresholds": {
-    "KNN": 1.3932747488081074,
-    "LOF": 62031796.457173064,
-    "Isolation Forest": -1.5043305143236374e-16,
-    "ECOD": 14.447791117060534
-  }
+    "KNN": 0.3217125892514587,
+    "LOF": 1.3478141626258806,
+    "Isolation Forest": -1.4329764588469351e-16,
+    "ECOD": 15.076590263909338
+  },
+  "train_year_min": 2010,
+  "train_year_max": 2024,
+  "feature_schema_version": "contextual-price-residual-v2"
 }

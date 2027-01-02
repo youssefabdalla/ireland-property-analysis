@@ -9,6 +9,7 @@ from typing import Final, Literal, TypedDict
 import numpy as np
 import pandas as pd
 
+from ireland_property_analysis.anomaly.models import DETECTOR_ESTIMATOR_KEYS
 from ireland_property_analysis.utils import find_project_root
 
 DEFAULT_RULES_FILE = find_project_root() / "docs" / "ai" / "anomaly_rules.md"
@@ -17,12 +18,7 @@ EXPLANATION_STATUS_OK: Final = "ok"
 EXPLANATION_STATUS_INSUFFICIENT_EVIDENCE: Final = "insufficient_evidence"
 RULE_ID_PATTERN = re.compile(r"^###\s+(ANOMALY-[A-Z0-9-]+):", re.MULTILINE)
 EVIDENCE_FIELDS = ("date_of_sale", "county", "price_per_sq_m", "is_full_market_price")
-DETECTOR_FLAG_COLUMNS = {
-    "KNN": "KNN_flag",
-    "LOF": "LOF_flag",
-    "Isolation Forest": "Isolation Forest_flag",
-    "ECOD": "ECOD_flag",
-}
+DETECTOR_FLAG_COLUMNS = {name: f"{name}_flag" for name in DETECTOR_ESTIMATOR_KEYS}
 
 
 class ExplanationEvidence(TypedDict):

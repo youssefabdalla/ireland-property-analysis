@@ -1,4 +1,5 @@
 import hashlib
+import json
 from datetime import date
 
 import joblib
@@ -6,12 +7,14 @@ import numpy as np
 import pandas as pd
 import pytest
 from pydantic import ValidationError
+from sklearn.linear_model import Ridge
 from sklearn.preprocessing import StandardScaler
 
 from ireland_property_analysis.anomaly import scoring
+from ireland_property_analysis.anomaly.baseline import ContextBaseline
 from ireland_property_analysis.anomaly.features import build_features, get_record_features
 from ireland_property_analysis.anomaly.metadata import sha256_file, write_model_metadata
-from ireland_property_analysis.anomaly.models import ModelArtifacts
+from ireland_property_analysis.anomaly.models import FEATURE_SCHEMA_VERSION, ModelArtifacts
 from ireland_property_analysis.anomaly.schemas import PropertyRecordInput
 from ireland_property_analysis.anomaly.scoring import score_features, score_record
 
@@ -19,34 +22,57 @@ RULES_TEXT = "### ANOMALY-REVIEW-001: Detector flags are human-review signals\n"
 
 
 class _SyntheticDetector:
-    """Deterministic detector keyed on one feature column, so scores do not depend
-    on how many rows are scored at once."""
+    """Deterministic detector keyed on the magnitude of one feature column, so
+    scores do not depend on how many rows are scored at once."""
 
-    def __init__(self, offset: float, threshold: float = 0.5, column: str = "month_sin") -> None:
-        self.offset = offset
+    def __init__(self, threshold: float, column: str = "contextual_robust_z") -> None:
         self.threshold = threshold
+        self.threshold_ = threshold
         self.column = column
 
     def decision_function(self, features: pd.DataFrame) -> np.ndarray:
-        return features[self.column].to_numpy(dtype=float) + self.offset
+        return np.abs(features[self.column].to_numpy(dtype=float))
 
     def predict(self, features: pd.DataFrame) -> np.ndarray:
         return (self.decision_function(features) > self.threshold).astype(int)
 
 
+def _fake_baseline(counties=("Dublin", "Cork")) -> ContextBaseline:
+    county_columns = [f"county_{county}" for county in counties]
+    feature_names = [*county_columns, "sale_year_centered", "month_sin", "month_cos", "is_full_market_price"]
+    estimator = Ridge(alpha=1.0)
+    estimator.fit(pd.DataFrame(np.zeros((2, len(feature_names))), columns=feature_names), [8.0, 8.0])
+    return {"estimator": estimator, "county_columns": county_columns, "year_center": 2015.0}
+
+
 def _fake_artifacts(counties=("Dublin", "Cork")) -> ModelArtifacts:
     return {
-        "sale_year_scaler": StandardScaler().fit(pd.DataFrame({"sale_year": [2000, 2010]})),
-        "log_price_per_sq_m_scaler": StandardScaler().fit(pd.DataFrame({"log_price_per_sq_m": [1.0, 3.0]})),
+        "context_baseline": _fake_baseline(counties),
+        "county_residual_scale": {county: 0.5 for county in counties},
+        "global_residual_scale": 0.5,
+        "global_log_price_scaler": StandardScaler().fit(pd.DataFrame({"log_price_per_sq_m": [1.0, 3.0]})),
+        "train_year_min": 2010,
+        "train_year_max": 2024,
         "county_feature_names": [f"county_{county}" for county in counties],
-        "KNN_estimator": _SyntheticDetector(0.0),
-        "LOF_estimator": _SyntheticDetector(0.5),
-        "Isolation_Forest_estimator": _SyntheticDetector(-1.0),
-        "ECOD_estimator": _SyntheticDetector(-2.0),
+        "cohort_stats": {
+            "county_year": {},
+            "county": {
+                county: {"n": 2, "sorted_log_prices": np.array([np.log(200.0), np.log(400.0)])} for county in counties
+            },
+        },
+        "ecod_probe": None,
+        "feature_schema_version": FEATURE_SCHEMA_VERSION,
+        "KNN_estimator": _SyntheticDetector(5.0),
+        "LOF_estimator": _SyntheticDetector(5.0),
+        "Isolation_Forest_estimator": _SyntheticDetector(6.0),
+        "ECOD_estimator": _SyntheticDetector(6.0),
     }
 
 
 def _records() -> pd.DataFrame:
+    # The fake baseline predicts log price 8.0, so 200.0 is a large negative
+    # residual and 400.0 is a large positive one: both are flagged by the
+    # synthetic detectors, which key on price_residual.
     return pd.DataFrame(
         {
             "id": ["1", "2"],
@@ -533,3 +559,112 @@ def test_score_record_uses_project_default_paths():
     assert scoring.default_cleaned_records_file.name == "cleaned_properties.parquet"
     assert scoring.DEFAULT_MODEL_METADATA_FILE.name == "model_metadata.json"
     assert scoring.DEFAULT_RULES_FILE.name == "anomaly_rules.md"
+
+
+def test_scored_result_keeps_audit_fields_and_policy_wording(tmp_path):
+    artifacts = _fake_artifacts()
+    records = _records()
+    cleaned_file, metadata_file, rules_file = _snapshot(tmp_path, records)
+
+    result = score_record(
+        records.iloc[0],
+        cleaned_file=cleaned_file,
+        metadata_file=metadata_file,
+        rules_file=rules_file,
+        artifacts=artifacts,
+    )
+
+    assert set(result["scores"]) == {"KNN", "LOF", "Isolation Forest", "ECOD"}
+    assert set(result["thresholds"]) == {"KNN", "LOF", "Isolation Forest", "ECOD"}
+    assert set(result["flags"]) == {"KNN", "LOF", "Isolation Forest", "ECOD"}
+    assert result["snapshot_sha256"]
+    assert result["explanation"]["evidence"]["rule_ids"] == ["ANOMALY-REVIEW-001"]
+
+    serialized = json.dumps(result, default=str).lower()
+    assert "fair_price" not in serialized
+    assert "fair price" not in serialized
+    assert "fair_market_value" not in serialized
+    assert "not a property valuation" in result["reference_context"]["policy_note"].lower()
+    # "valuation" may only appear inside the negated policy wording.
+    assert serialized.count("valuation") == serialized.count("not a property valuation") + serialized.count(
+        "bad valuation"
+    )
+
+
+def test_reference_context_reports_direction_and_multiple(tmp_path):
+    artifacts = _fake_artifacts()
+    records = _records()
+    cleaned_file, metadata_file, rules_file = _snapshot(tmp_path, records)
+
+    result = score_record(
+        records.iloc[0],
+        cleaned_file=cleaned_file,
+        metadata_file=metadata_file,
+        rules_file=rules_file,
+        artifacts=artifacts,
+    )
+
+    context = result["reference_context"]
+    typical = context["typical_reference_price_per_sq_m"]
+    assert typical == pytest.approx(float(np.exp(8.0)))
+    assert context["direction"] == "below_typical"
+    assert context["percent_diff_from_typical"] == pytest.approx((200.0 - typical) / typical * 100)
+    assert context["multiple_of_typical"] == pytest.approx(200.0 / typical)
+    assert context["training_year_range"] == [2010, 2024]
+    assert context["reference_year_used"] == 2020
+    assert context["year_clamped"] is False
+    assert result["review_summary"]["checks_flagged"] == result["models_flagging"]
+    assert result["review_summary"]["checks_total"] == 4
+    assert result["review_summary"]["agreement_band"] == "moderate"
+    assert result["review_summary"]["missing_property_factors"] == [
+        "exact floor area",
+        "bedrooms",
+        "property condition",
+        "BER rating",
+        "street-level location",
+    ]
+
+
+def test_reference_context_flags_clamped_future_year(tmp_path):
+    artifacts = _fake_artifacts()
+    records = _records()
+    cleaned_file, metadata_file, rules_file = _snapshot(tmp_path, records)
+
+    result = score_record(
+        {"id": "1", "date_of_sale": "01/06/2030", "county": "Dublin", "price_per_sq_m": 200.0},
+        cleaned_file=cleaned_file,
+        metadata_file=metadata_file,
+        rules_file=rules_file,
+        artifacts=artifacts,
+    )
+
+    assert result["status"] == "scored"
+    assert result["reference_context"]["year_clamped"] is True
+    assert result["reference_context"]["reference_year_used"] == 2024
+    assert result["review_summary"]["year_clamped"] is True
+    assert result["fields"]["date_of_sale"] == "2030-06-01"
+
+
+def test_reference_context_records_price_derivation_caveats(tmp_path):
+    artifacts = _fake_artifacts()
+    records = _records()
+    cleaned_file, metadata_file, rules_file = _snapshot(tmp_path, records)
+
+    result = score_record(
+        {
+            "id": "1",
+            "date_of_sale": "01/06/2020",
+            "county": "Dublin",
+            "price": "220000",
+            "size_description": "greater than or equal to 38 sq metres and less than 125 sq metres",
+            "vat_exclusive": True,
+        },
+        cleaned_file=cleaned_file,
+        metadata_file=metadata_file,
+        rules_file=rules_file,
+        artifacts=artifacts,
+    )
+
+    caveats = result["review_summary"]["price_derivation_caveats"]
+    assert any("VAT adjustment applied" in caveat for caveat in caveats)
+    assert any("size bracket" in caveat for caveat in caveats)
